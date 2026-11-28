@@ -108,3 +108,26 @@ flowchart TD
     e2 -- no --> e4["Minutes = night heat need (forecast)<br/>÷ heat output, 30–240 min<br/>(90 min while the forecast learns)"]
     e4 --> e5["Heat from end time − minutes<br/>until the end time (22:00)"]
 ```
+
+## 6. Floor zones and circulation pumps
+
+Only when floor zones with pumps are configured. Each room has a virtual thermostat (its own temperature sensor)
+that calls for heat at target − 0.3 °C, until target; while any room calls, both pumps run. Checked for each pump on every poll and every minute; a pump changes state
+at most every 3 minutes.
+
+```mermaid
+flowchart TD
+    p0(["Each pump"]) --> p1{"Circulation pump<br/>control switch on?"}
+    p1 -- no --> on1["On (fail-safe)"]
+    p1 -- yes --> p2{"Evening slab charge<br/>or soft landing?"}
+    p2 -- yes --> on2["On (both pumps)"]
+    p2 -- no --> p3{"Compressor running for heating/cooling<br/>or stopped less than 10 min ago?"}
+    p3 -- yes --> on3["On (both pumps)"]
+    p3 -- no --> p4{"A room thermostat on either<br/>floor calling for heat?"}
+    p4 -- yes --> on4["On (both pumps:<br/>unit too big for one floor)"]
+    p4 -- no --> p6{"Manifold sensors set, heat pump idle,<br/>no slab reading for 2 h?"}
+    p6 -- yes --> on6["On for 5 min (slab sample)"]
+    p6 -- no --> p5{"Idle for 24 h?"}
+    p5 -- yes --> on5["On for 3 min (anti-seize)"]
+    p5 -- no --> off["Off"]
+```

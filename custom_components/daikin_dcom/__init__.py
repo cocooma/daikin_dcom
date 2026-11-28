@@ -18,6 +18,8 @@ from .coordinator import DcomCoordinator
 from .modbus_client import DcomClient
 from .cop import CopTracker
 from .forecast import HeatForecaster
+from .pumps import PumpController
+from .zones import build_zones
 from .smart import SmartHeatingController
 
 PLATFORMS = [
@@ -53,6 +55,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator.forecast = HeatForecaster(hass, entry, coordinator)
     await coordinator.forecast.async_load()
     coordinator.forecast.start()
+    coordinator.zones = build_zones(entry.options, coordinator.smart.settings.room_target)
+    coordinator.pumps = PumpController(hass, entry, coordinator)
+    coordinator.pumps.start()
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -70,5 +75,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coordinator.smart.stop()
         coordinator.cop.stop()
         coordinator.forecast.stop()
+        coordinator.pumps.stop()
         await coordinator.client.close()
     return unload_ok

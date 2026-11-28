@@ -65,6 +65,8 @@ design decisions and working conventions behind it.
 | `time.py` / `switch.py` | Window start/end; smart heating switch, window switch, cloudy-day override, demand-only, soft landing and evening charge switches, charge end time, quiet mode |
 | `sensor.py` | Temperatures, flow, error codes, smart target LWT, status, compressor starts, COP, thermal and electrical power |
 | `cop.py` | `CopTracker`: thermal power from flow × ΔT, electricity from the configured sensor, per-mode COP |
+| `zones.py` | `FloorZone` (manifold: pump + rooms) and `RoomThermostat` (virtual thermostat per room sensor; entity `DcomRoomClimate` in climate.py) |
+| `pumps.py` | `PumpController`: switches the floor circulation pumps (zones of thermostats, charge, compressor, anti-seize) |
 | `forecast.py` | `HeatForecaster`: daily heat-demand records (Store), least-squares model, forecast today/tomorrow from the weather entity's hourly forecast |
 | `config_flow.py` | Setup and options (control mode, poll interval, max LWT, mild/off thresholds, room sensor) |
 
@@ -150,6 +152,27 @@ design decisions and working conventions behind it.
   no-demand and coasting (not warm / rooms-off), setpoint ≥ room target + 6 (curve minus room offset was too low to
   start the unit at mild temperatures - found in simulation), holds (not cancels) while rooms > 1 °C above target,
   no new compressor rest meanwhile.
+
+* Floor zones and room thermostats (`zones.py`, options `zone_1/2_name`, `zone_1/2_pump`, `zone_1/2_sensors`): two
+  manifolds, each with its own circulation pump on an ESPHome relay; all loops always open. The user wants a
+  thermostat per room (ground floor: bedroom 1-3 + chillout room; first floor: one open space), each room has its own
+  temperature sensor: every sensor of a zone becomes a `RoomThermostat` / `DcomRoomClimate` (climate.py, RestoreEntity,
+  heat/off, target 15–28 step 0.5, name from the sensor's area or friendly name via `room_name()`), calling at
+  target − 0.3 until target. Room climates register with `smart.add_zone_entity` and join `smart.room_entities`.
+  A zone calls while any of its rooms calls.
+* Manifold sensors (options `zone_1/2_supply_sensor`, `zone_1/2_return_sensor`, optional): pumps.py reads a zone's
+  slab = mean(supply, return) (or the one present) once its pump has been on ≥ SAMPLE_SETTLE = 3 min with the heat
+  pump quiet (compressor off and the 10 min after-run over). Slab sample: if any zone with manifold sensors has no
+  reading for SAMPLE_EVERY = 2 h and the heat pump is quiet, both pumps run SAMPLE_RUN = 5 min (user agreed: no
+  heat pump / setpoint activity for sampling). smart `_update_slab` prefers zone readings < 30 min old (mean).
+* Circulation pumps (`pumps.py`): one per zone with a pump. Priority: control switch off -> both on (fail-safe),
+  charge, coasting, compressor running for space heating/cooling + 10 min after-run (not after hot water - found in
+  simulation), any room on any floor calling -> both pumps (user: the 16 kW unit is too big to heat one floor alone), 24 h idle -> 3 min anti-seize. MIN_SWITCH 3 min per pump.
+  `homeassistant.turn_on/off`. State check (`_check`, every evaluation): pump != wanted although it was switched
+  (or found) in that state -> re-send after CHECK_GRACE 1 min (MIN_SWITCH not applied), fault after CHECK_RETRIES 3
+  or 5 min unavailable (logbook, persistent notification `daikin_dcom_pump_<zone>`, sensor state `fault`), retry
+  every 10 min while faulty, cleared when right again. Slab estimate requires a pump on (`pumps.any_on`). The ESPHome board must lose its own
+  thermostat->pump logic and keep an api.connected fail-safe.
 
 ## Heat demand forecast (`forecast.py`, prediction only)
 

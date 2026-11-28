@@ -15,6 +15,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
     CONTROL_LWT,
@@ -46,6 +48,7 @@ from .const import (
 )
 from .coordinator import DcomCoordinator
 from .entity import DcomEntity
+from .zones import TARGET_MAX, TARGET_MIN, TARGET_STEP, room_name
 
 
 async def async_setup_entry(
@@ -54,6 +57,8 @@ async def async_setup_entry(
     coordinator: DcomCoordinator = hass.data[DOMAIN][entry.entry_id]
     async_add_entities(
         [DcomSpaceClimate(coordinator), DcomDhwClimate(coordinator)]
+        + [DcomRoomClimate(coordinator, room, room_name(hass, room.sensor))
+           for zone in coordinator.zones for room in zone.rooms]
     )
 
 
@@ -287,3 +292,103 @@ class DcomDhwClimate(DcomEntity, ClimateEntity):
         await self.coordinator.async_write(
             H_DHW_BOOSTER, 1 if preset_mode == PRESET_BOOST else 0
         )
+
+
+class DcomRoomClimate(DcomEntity, ClimateEntity, RestoreEntity):
+    """Virtual thermostat of a room (one temperature sensor) on a floor zone.
+
+    It calls for heat (hvac_action heating) at target - 0.3 °C, until target; that
+    runs its floor's circulation pump and counts as demand for smart heating.
+    """
+
+    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
+    _attr_supported_features = (
+        ClimateEntityFeature.TARGET_TEMPERATURE
+        | ClimateEntityFeature.TURN_ON
+        | ClimateEntityFeature.TURN_OFF
+    )
+    _attr_icon = "mdi:home-thermometer"
+    _attr_min_temp = TARGET_MIN
+    _attr_max_temp = TARGET_MAX
+    _attr_target_temperature_step = TARGET_STEP
+
+    def __init__(self, coordinator: DcomCoordinator, room, name: str) -> None:
+        super().__init__(coordinator, room.key)
+        self._room = room
+        room.name = name
+        self._attr_name = f"{name} thermostat"
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if last is not None:
+            if last.state in (HVACMode.HEAT, HVACMode.OFF):
+                self._room.mode = last.state
+            target = last.attributes.get(ATTR_TEMPERATURE)
+            if target is not None:
+                try:
+                    self._room.target = float(target)
+                except (TypeError, ValueError):
+                    pass
+        self._room.entity_id = self.entity_id
+        self._room.update(self.hass)
+        self.async_on_remove(self._room.add_listener(self.async_write_ha_state))
+        self.async_on_remove(
+            async_track_state_change_event(self.hass, [self._room.sensor], self._on_sensor)
+        )
+        self.coordinator.smart.add_zone_entity(self.entity_id)
+
+    async def _on_sensor(self, _event) -> None:
+        if self._room.update(self.hass) and self.coordinator.pumps is not None:
+            self.coordinator.pumps.request()
+        self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        return True  # virtual: independent of the Modbus connection
+
+    @property
+    def current_temperature(self) -> float | None:
+        return self._room.temperature
+
+    @property
+    def target_temperature(self) -> float:
+        return self._room.target
+
+    @property
+    def hvac_mode(self) -> HVACMode:
+        return HVACMode(self._room.mode)
+
+    @property
+    def hvac_action(self) -> HVACAction:
+        if self._room.mode == HVACMode.OFF:
+            return HVACAction.OFF
+        return HVACAction.HEATING if self._room.calling else HVACAction.IDLE
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        z = self._room.zone
+        return {"floor": z.name, "sensor": self._room.sensor, "pump": z.pump or None}
+
+    async def async_set_temperature(self, **kwargs: Any) -> None:
+        if (t := kwargs.get(ATTR_TEMPERATURE)) is not None:
+            self._room.target = float(t)
+            self._changed()
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        self._room.mode = str(hvac_mode)
+        self._changed()
+
+    async def async_turn_on(self) -> None:
+        await self.async_set_hvac_mode(HVACMode.HEAT)
+
+    async def async_turn_off(self) -> None:
+        await self.async_set_hvac_mode(HVACMode.OFF)
+
+    def _changed(self) -> None:
+        self._room.update(self.hass)
+        self.async_write_ha_state()
+        if self.coordinator.pumps is not None:
+            self.coordinator.pumps.request()
+        self.coordinator.smart._schedule()

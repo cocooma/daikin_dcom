@@ -116,6 +116,7 @@ async def async_setup_entry(
             DcomCompressorStartsSensor(coordinator),
             DcomThermalPowerSensor(coordinator),
             DcomSlabTemperatureSensor(coordinator),
+            *([DcomPumpsSensor(coordinator)] if coordinator.pumps.configured else []),
             DcomHeatForecastSensor(coordinator, "today"),
             DcomHeatGraphSensor(coordinator, "delivered"),
             DcomHeatGraphSensor(coordinator, "predicted"),
@@ -418,8 +419,16 @@ class DcomSlabTemperatureSensor(_SmartSensorBase):
             return {"measured": None}
         from homeassistant.util import dt as dt_util
         age = (dt_util.utcnow() - smart.slab_measured).total_seconds() / 60
-        return {"measured": dt_util.as_local(smart.slab_measured).strftime("%H:%M"),
-                "age_minutes": round(age)}
+        attrs = {"measured": dt_util.as_local(smart.slab_measured).strftime("%H:%M"),
+                 "age_minutes": round(age)}
+        for z in getattr(self.coordinator, "zones", []):
+            if z.supply_sensor or z.return_sensor:
+                attrs[z.name] = {
+                    "slab": z.slab_temp, "supply": z.supply_temp, "return": z.return_temp,
+                    "measured": None if z.slab_measured is None
+                    else dt_util.as_local(z.slab_measured).strftime("%H:%M"),
+                }
+        return attrs
 
 
 class DcomHeatGraphSensor(DcomEntity, SensorEntity):
@@ -483,3 +492,32 @@ class DcomHeatForecastErrorSensor(DcomEntity, SensorEntity):
         attrs = dict(f.last_error or {})
         attrs.update(f.accuracy)
         return attrs
+
+
+class DcomPumpsSensor(DcomEntity, SensorEntity):
+    """Which circulation pumps run, and why (attributes)."""
+
+    _attr_name = "Circulation pumps"
+
+    def __init__(self, coordinator: DcomCoordinator) -> None:
+        super().__init__(coordinator, "circulation_pumps")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.coordinator.pumps.add_listener(self.async_write_ha_state))
+
+    @property
+    def native_value(self):
+        p = self.coordinator.pumps
+        if p.faults:
+            return "fault"
+        on = [p._name(z) for z in p.zones if p.pump_on(z)]
+        return ", ".join(on) + " on" if on else "off"
+
+    @property
+    def icon(self):
+        return "mdi:pump-off" if self.coordinator.pumps.faults else "mdi:pump"
+
+    @property
+    def extra_state_attributes(self):
+        return self.coordinator.pumps.attributes

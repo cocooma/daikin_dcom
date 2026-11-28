@@ -340,6 +340,7 @@ class SmartHeatingController:
         self._cloudy_clear_since: datetime | None = None
         # demand-only: last time a thermostat was calling for heat
         self._last_demand: datetime | None = None
+        self.zone_entities: list[str] = []  # floor zones' virtual thermostats (zones.py)
         # thermostats we switched off for the warm pause: entity -> hvac mode to restore
         self.stats_off_by_us: dict[str, str] = {}
         # compressor: start counting and rest after the unit's own stops
@@ -611,7 +612,7 @@ class SmartHeatingController:
         """
         s = self.settings
         rooms: list[dict[str, Any]] = []
-        for entity_id in s.room_sensors:
+        for entity_id in self.room_entities:
             state = self.hass.states.get(entity_id)
             room: dict[str, Any] = {"entity": entity_id}
             room["thermostat"] = entity_id.startswith("climate.")
@@ -816,10 +817,19 @@ class SmartHeatingController:
             kw = getattr(cop, "thermal_kw", None) if cop is not None else None
             if kw is not None and kw > 1.0 and c.value("i", I_DEFROST) != 1:
                 self.run_kw = 0.95 * self.run_kw + 0.05 * kw
+        # floor manifold sensors (zones.py / pumps.py): per-floor readings, preferred
+        fresh = [z for z in getattr(c, "zones", [])
+                 if z.slab_measured is not None and now - z.slab_measured < timedelta(minutes=30)]
+        if fresh:
+            self.slab_temp = round(sum(z.slab_temp for z in fresh) / len(fresh), 1)
+            self.slab_measured = max(z.slab_measured for z in fresh)
+            return
         flowing = (
             c.value("i", I_PUMP) == 1
             and (c.value("i", I_FLOW_RATE) or 0) > 0
             and c.value("h", H_SPACE_ONOFF) == 1
+            # the floor's own circulation pumps, when the integration manages them
+            and (getattr(c, "pumps", None) is None or c.pumps.any_on)
         )
         if comp != 0 or dhw or not flowing:
             self._comp_off_since = None
@@ -999,10 +1009,25 @@ class SmartHeatingController:
         elif not self.paused_by_us and self.stats_off_by_us:
             await self._thermostats_on("heating restarted")
 
+    @property
+    def room_entities(self) -> list[str]:
+        """Rooms from the options plus the floor zones' virtual thermostats."""
+        out = list(self.settings.room_sensors)
+        for entity_id in self.zone_entities:
+            if entity_id not in out:
+                out.append(entity_id)
+        return out
+
+    def add_zone_entity(self, entity_id: str) -> None:
+        """A floor zone's virtual thermostat takes part like a selected thermostat."""
+        if entity_id not in self.zone_entities:
+            self.zone_entities.append(entity_id)
+            self._schedule()
+
     async def _keep_thermostats_off(self) -> None:
         """Cooling mode: switch any selected thermostat that is on to off."""
         on = []
-        for entity_id in self.settings.room_sensors:
+        for entity_id in self.room_entities:
             if not entity_id.startswith("climate."):
                 continue
             state = self.hass.states.get(entity_id)
@@ -1015,7 +1040,7 @@ class SmartHeatingController:
 
     async def _thermostats_off(self) -> None:
         saved: dict[str, str] = {}
-        for entity_id in self.settings.room_sensors:
+        for entity_id in self.room_entities:
             if not entity_id.startswith("climate."):
                 continue
             state = self.hass.states.get(entity_id)
@@ -1333,7 +1358,7 @@ class SmartHeatingController:
             else round(self.outdoor_avg, 1),
             "curve_lwt": None if self.curve_value is None else round(self.curve_value, 1),
             "room_offset": self.room_offset,
-            "room_mode": s.room_mode if s.room_sensors else None,
+            "room_mode": s.room_mode if self.room_entities else None,
             "room_error": None if self.room_error is None else round(self.room_error, 1),
             "room_driver": self.room_driver,
             "compressor_rest_minutes": int(self.rest_time.total_seconds() // 60)

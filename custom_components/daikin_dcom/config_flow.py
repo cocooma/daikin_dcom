@@ -43,6 +43,16 @@ from .const import (
     CONF_FORECAST_SOLAR_TODAY,
     CONF_FORECAST_SOLAR_TOMORROW,
     CONF_FORECAST_WEATHER,
+    CONF_ZONE_1_NAME,
+    CONF_ZONE_1_PUMP,
+    CONF_ZONE_1_RETURN,
+    CONF_ZONE_1_SENSORS,
+    CONF_ZONE_1_SUPPLY,
+    CONF_ZONE_2_NAME,
+    CONF_ZONE_2_PUMP,
+    CONF_ZONE_2_RETURN,
+    CONF_ZONE_2_SENSORS,
+    CONF_ZONE_2_SUPPLY,
     CONF_SMART_WEATHER_ENTITY,
     CONF_SMART_CLOUD_COVERAGE,
     CONF_SMART_WARM_STATS_OFF,
@@ -160,6 +170,11 @@ class DcomOptionsFlow(OptionsFlow):
                 user_input.setdefault(CONF_COP_SENSOR, "")
                 for key in (CONF_FORECAST_WEATHER, CONF_FORECAST_SOLAR_TODAY, CONF_FORECAST_SOLAR_TOMORROW):
                     user_input.setdefault(key, "")
+                for key in (CONF_ZONE_1_NAME, CONF_ZONE_1_PUMP, CONF_ZONE_2_NAME, CONF_ZONE_2_PUMP,
+                            CONF_ZONE_1_SUPPLY, CONF_ZONE_1_RETURN, CONF_ZONE_2_SUPPLY, CONF_ZONE_2_RETURN):
+                    user_input.setdefault(key, "")
+                for key in (CONF_ZONE_1_SENSORS, CONF_ZONE_2_SENSORS):
+                    user_input.setdefault(key, [])
                 user_input.setdefault(CONF_SMART_WEATHER_ENTITY, "")
                 return self.async_create_entry(data=user_input)
 
@@ -254,6 +269,75 @@ class DcomOptionsFlow(OptionsFlow):
                             ),
                         ]
                     )
+                ),
+                # --- floor zones (manifold, pump, virtual thermostat) ---
+                vol.Optional(
+                    CONF_ZONE_1_NAME,
+                    description={"suggested_value": entry.options.get(CONF_ZONE_1_NAME) or "Ground floor"},
+                ): selector.TextSelector(),
+                vol.Optional(
+                    CONF_ZONE_1_PUMP,
+                    description={"suggested_value": entry.options.get(CONF_ZONE_1_PUMP) or None},
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain=["switch", "input_boolean", "light"])
+                ),
+                vol.Optional(
+                    CONF_ZONE_1_SENSORS,
+                    description={"suggested_value": entry.options.get(CONF_ZONE_1_SENSORS) or None},
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(
+                        multiple=True,
+                        filter=[
+                            selector.EntityFilterSelectorConfig(domain="sensor", device_class="temperature"),
+                            selector.EntityFilterSelectorConfig(domain="climate"),
+                        ],
+                    )
+                ),
+                vol.Optional(
+                    CONF_ZONE_1_SUPPLY,
+                    description={"suggested_value": entry.options.get(CONF_ZONE_1_SUPPLY) or None},
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
+                ),
+                vol.Optional(
+                    CONF_ZONE_1_RETURN,
+                    description={"suggested_value": entry.options.get(CONF_ZONE_1_RETURN) or None},
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
+                ),
+                vol.Optional(
+                    CONF_ZONE_2_NAME,
+                    description={"suggested_value": entry.options.get(CONF_ZONE_2_NAME) or "First floor"},
+                ): selector.TextSelector(),
+                vol.Optional(
+                    CONF_ZONE_2_PUMP,
+                    description={"suggested_value": entry.options.get(CONF_ZONE_2_PUMP) or None},
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain=["switch", "input_boolean", "light"])
+                ),
+                vol.Optional(
+                    CONF_ZONE_2_SENSORS,
+                    description={"suggested_value": entry.options.get(CONF_ZONE_2_SENSORS) or None},
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(
+                        multiple=True,
+                        filter=[
+                            selector.EntityFilterSelectorConfig(domain="sensor", device_class="temperature"),
+                            selector.EntityFilterSelectorConfig(domain="climate"),
+                        ],
+                    )
+                ),
+                vol.Optional(
+                    CONF_ZONE_2_SUPPLY,
+                    description={"suggested_value": entry.options.get(CONF_ZONE_2_SUPPLY) or None},
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
+                ),
+                vol.Optional(
+                    CONF_ZONE_2_RETURN,
+                    description={"suggested_value": entry.options.get(CONF_ZONE_2_RETURN) or None},
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
                 ),
                 # --- heat demand forecast ---
                 vol.Optional(

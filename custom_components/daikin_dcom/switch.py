@@ -25,6 +25,7 @@ async def async_setup_entry(
             DcomSmartWindowSwitch(coordinator),
             DcomSmartCloudySwitch(coordinator),
             DcomSmartDemandSwitch(coordinator),
+            *([DcomPumpControlSwitch(coordinator)] if coordinator.pumps.configured else []),
             DcomSmartToggle(coordinator, "smart_soft_landing", "Smart heating soft landing",
                             "mdi:airplane-landing", "soft_landing", "set_soft_landing"),
             DcomSmartToggle(coordinator, "smart_slab_charge", "Smart heating evening slab charge",
@@ -212,4 +213,33 @@ class DcomSmartToggle(DcomEntity, SwitchEntity, RestoreEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         self._setter(False)
+        self.async_write_ha_state()
+
+
+class DcomPumpControlSwitch(DcomEntity, SwitchEntity, RestoreEntity):
+    """The integration switches the floor circulation pumps. Off: both pumps on."""
+
+    _attr_name = "Circulation pump control"
+    _attr_icon = "mdi:pump"
+
+    def __init__(self, coordinator: DcomCoordinator) -> None:
+        super().__init__(coordinator, "pump_control")
+        self._pumps = coordinator.pumps
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if last is not None and last.state in ("on", "off"):
+            self._pumps.set_enabled(last.state == "on")
+
+    @property
+    def is_on(self) -> bool:
+        return self._pumps.enabled
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self._pumps.set_enabled(True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self._pumps.set_enabled(False)
         self.async_write_ha_state()

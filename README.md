@@ -358,6 +358,99 @@ With underfloor heating the room responds slowly, so expect fewer, longer runs, 
 thermostats are satisfied. Thermostats with a small hysteresis (0.2–0.3 °C) will start the heat pump often; a
 larger one gives longer runs.
 
+### Floor zones, room thermostats and circulation pumps (optional)
+
+A **floor zone** is an underfloor manifold with its circulation pump (e.g. ground floor and first floor). Each room
+gets a **virtual thermostat** created by the integration, fed by the room's temperature sensor. In **Configure**,
+for **Floor zone 1** and **Floor zone 2** set:
+
+* a **name** (e.g. *Ground floor*, *First floor*);
+* the **circulation pump** of that manifold (a `switch`, `input_boolean` or `light`, e.g. an ESPHome relay);
+* the **room temperature sensors** on that floor: **each sensor becomes one room thermostat** (e.g. Bedroom 1,
+  Bedroom 2, Bedroom 3 and Chillout room on the ground floor; one for an open first floor). Climate entities can be
+  used as sensors too (their current temperature).
+
+Each room thermostat is a climate entity on the Daikin device, named after the sensor's area (or the sensor's name
+without "temperature"), e.g. *Bedroom 1 thermostat*:
+
+* **Current temperature** = the room's sensor.
+* **Target** and **mode** (heat / off) are yours, per room; both are restored after a restart. Default target = the
+  room target from the options.
+* It **calls for heat** (`hvac_action: heating`) when the room is 0.3 °C below target and keeps calling until it
+  reaches target. While any room calls, both floors' pumps run: the heat pump is too big for one floor on its own.
+
+The loops stay open and both pumps run together, so a calling room heats the whole house: the per-room targets decide *when* the floors heat and,
+through room correction (coldest / average / warmest), how warm the water is - they can't keep one room cooler than
+its neighbours on the same manifold.
+
+The room thermostats take part in smart heating automatically, like selected thermostats: room correction, heat
+only on demand, cloudy-day override, early start, the all-thermostats-off pause, and switching thermostats off in
+warm weather or cooling. Remove old real thermostats from the room correction list if they cover the same rooms.
+
+**Pump state check.** Every minute each pump is compared with the state it should be in. A pump that isn't
+(a lost command, the relay board restarted, switched by hand) is switched again and the logbook says so. If it is
+still wrong after 3 more attempts, or its switch has been unavailable for 5 minutes, that is a **fault**: a logbook
+entry, a Home Assistant notification, and the *Circulation pumps* sensor shows `fault` (attribute `fault` per
+floor). While faulty it is retried every 10 minutes; the fault and the notification clear when the pump is right
+again.
+
+**Manifold sensors (optional).** For each floor zone you can also set a **manifold supply** and **manifold return**
+pipe temperature sensor (e.g. DS18B20 clamped to the pipes next to the manifold, on bare metal, insulated over).
+With them the integration reads each floor's slab temperature directly: once a floor pump has run for 3 minutes
+with the heat pump quiet (compressor off, after-run over), the manifold water (average of supply and return) has the
+floor's temperature. If no reading is newer than 2 hours while the heat pump is idle, both pumps run for a 5-minute
+**slab sample**; the heat pump is not touched. The per-floor values are in the attributes of **Floor slab
+temperature (estimated)** and **Circulation pumps**; the slab sensor itself (used by the evening charge and soft
+landing) uses the average of the floors' recent readings, and falls back to the heat pump's return water without
+manifold sensors.
+
+**When a pump runs** (first match wins; the reason is in the attributes of the **Circulation pumps** sensor and in
+the logbook):
+
+| Reason | Pumps |
+|---|---|
+| **Circulation pump control** switch off | both on (hand-over / fail-safe: heat can always reach the floor) |
+| evening slab charge running | both |
+| soft landing (coasting) | both, to spread the stored heat |
+| compressor running for space heating or cooling, and 10 min after it stops | both (hot water runs don't count) |
+| a room thermostat on **either** floor calls for heat | both (the heat pump is too big to heat one floor alone) |
+| manifold sensors set, heat pump idle, no slab reading for 2 h | both, 5 min slab sample |
+| idle for 24 h | 3 min anti-seize run |
+| otherwise | off |
+
+A pump changes state at most every 3 minutes. The slab temperature estimate is only taken while a pump runs.
+
+**ESPHome side.** Remove any automation on the board that switches the pumps from the thermostats, or the two will
+fight over the relays. Keep the relays as plain switches, and add a fail-safe so the pumps run if Home Assistant is
+gone, for example:
+
+```yaml
+switch:
+  - platform: gpio
+    id: pump_downstairs
+    name: "Pump downstairs"
+    pin: GPIO16
+    restore_mode: ALWAYS_ON      # after a power cut: on until Home Assistant decides
+  - platform: gpio
+    id: pump_upstairs
+    name: "Pump upstairs"
+    pin: GPIO17
+    restore_mode: ALWAYS_ON
+
+interval:
+  - interval: 1min
+    then:
+      - if:
+          condition:
+            not:
+              api.connected:
+          then:
+            - switch.turn_on: pump_downstairs
+            - switch.turn_on: pump_upstairs
+```
+
+(Pins and names are examples; use your board's.)
+
 ### Floor slab temperature (estimated)
 
 The **Floor slab temperature (estimated)** sensor shows how warm the floor is, without a floor probe. With the pump

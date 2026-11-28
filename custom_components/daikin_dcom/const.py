@@ -163,3 +163,15 @@ CONF_COP_SENSOR = "cop_electricity_sensor"  # power (W/kW) or energy (Wh/kWh/MWh
 CONF_FORECAST_WEATHER = "forecast_weather_entity"  # empty = the cloudy-day weather entity
 CONF_FORECAST_SOLAR_TODAY = "forecast_solar_today"  # e.g. Solcast forecast today (kWh)
 CONF_FORECAST_SOLAR_TOMORROW = "forecast_solar_tomorrow"  # e.g. Solcast forecast tomorrow (kWh)
+
+# --- floor zones: one per underfloor manifold, with its circulation pump and a virtual thermostat ---
+CONF_ZONE_1_NAME = "zone_1_name"
+CONF_ZONE_1_PUMP = "zone_1_pump"
+CONF_ZONE_1_SENSORS = "zone_1_sensors"
+CONF_ZONE_1_SUPPLY = "zone_1_supply_sensor"  # manifold supply (flow) pipe temperature
+CONF_ZONE_1_RETURN = "zone_1_return_sensor"  # manifold return pipe temperature
+CONF_ZONE_2_NAME = "zone_2_name"
+CONF_ZONE_2_PUMP = "zone_2_pump"
+CONF_ZONE_2_SENSORS = "zone_2_sensors"
+CONF_ZONE_2_SUPPLY = "zone_2_supply_sensor"
+CONF_ZONE_2_RETURN = "zone_2_return_sensor"

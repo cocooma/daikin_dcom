@@ -49,6 +49,7 @@ EXERCISE_EVERY = timedelta(hours=24)  # anti-seize: run an idle pump ...
 EXERCISE_RUN = timedelta(minutes=3)  # ... for this long
 SAMPLE_EVERY = timedelta(hours=2)  # slab sample when the last manifold reading is older
 SAMPLE_RUN = timedelta(minutes=5)  # pumps run this long for a sample
+SAMPLE_STARTUP = timedelta(minutes=2)  # after a (re)start: the restored readings come back first
 SAMPLE_SETTLE = timedelta(minutes=3)  # pump running this long before the manifold water counts
 # state check: a pump that is not in the state it was switched to (command lost, relay or
 # board restarted, switched by hand) is switched again; after CHECK_RETRIES it is a fault
@@ -87,6 +88,7 @@ class PumpController:
         self.enabled = True  # "Circulation pump control" switch (restored)
         self._comp_stopped: datetime | None = None
         self._sample_until: datetime | None = None
+        self._started_at: datetime | None = None  # no slab sample until the saved readings are back
         self._comp_prev: int | None = None
         self._dhw_prev = False
         self._unsubs: list[Callable[[], None]] = []
@@ -167,7 +169,10 @@ class PumpController:
         calling_rooms = [r for z in self.zones for r in z.zone.calling_rooms]
         # slab sample: manifold sensors, heat pump quiet, no recent reading
         sampled = [z.zone for z in self.zones if z.zone.return_sensor or z.zone.supply_sensor]
+        if self._started_at is None:
+            self._started_at = now
         if (sampled and not compressor and self._sample_until is None
+                and now - self._started_at >= SAMPLE_STARTUP
                 and any(z.slab_measured is None or now - z.slab_measured >= SAMPLE_EVERY for z in sampled)):
             self._sample_until = now + SAMPLE_RUN
         if self._sample_until is not None and (now >= self._sample_until or compressor):

@@ -74,7 +74,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         coordinator: DcomCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
         coordinator.smart.stop()
         coordinator.cop.stop()
-        coordinator.forecast.stop()
+        await coordinator.forecast.async_stop()
         coordinator.pumps.stop()
         await coordinator.client.close()
     return unload_ok

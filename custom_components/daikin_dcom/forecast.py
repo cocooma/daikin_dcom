@@ -51,7 +51,8 @@ _LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = 1
 MAX_RECORDS = 180  # days kept
-MAX_GAP = timedelta(minutes=5)  # longer gaps between samples are not counted
+MAX_GAP = timedelta(minutes=5)  # longer gaps between samples are not counted ...
+RESUME_GAP = timedelta(minutes=60)  # ... unless short enough to bridge (reload, restart)
 REFRESH = timedelta(minutes=30)  # forecast refresh
 MIN_COVERAGE_H = 20.0  # a day needs this many measured hours to be learnt from
 MAX_USER_OFF_H = 2.0  # ... and space heating not switched off by hand for longer
@@ -230,7 +231,11 @@ class HeatForecaster:
         self.predicted = {str(k): float(v) for k, v in (data.get("predicted") or {}).items()}
         day = data.get("day")
         if day and day.get("date") == dt_util.now().date().isoformat():
-            self.day = day
+            self.day = {**self._new_day(dt_util.now().date()), **day}
+            # resume the day where it stopped (reload / restart): the gap is bridged
+            last = dt_util.parse_datetime(day.get("last") or "")
+            if last is not None:
+                self._last_time = dt_util.as_utc(last)
         elif day:
             self._close_day(day)  # finished while Home Assistant was down
         self.model = fit(self.records)
@@ -240,11 +245,12 @@ class HeatForecaster:
         self._unsubs.append(async_track_time_interval(self.hass, self._on_timer, REFRESH))
         self.hass.async_create_task(self._async_refresh())
 
-    def stop(self) -> None:
+    async def async_stop(self) -> None:
+        """Stop and write the running day at once (a reload loads it again right after)."""
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
-        self._save(now=True)
+        await self._store.async_save(self._data())
 
     def add_listener(self, cb: Callable[[], None]) -> Callable[[], None]:
         self._listeners.append(cb)
@@ -254,22 +260,27 @@ class HeatForecaster:
         for cb in list(self._listeners):
             cb()
 
-    def _save(self, now: bool = False) -> None:
-        data = lambda: {  # noqa: E731
+    def _data(self) -> dict[str, Any]:
+        day = dict(self.day)
+        if self._last_time is not None:
+            day["last"] = self._last_time.isoformat()
+        return {
             "records": self.records[-MAX_RECORDS:],
-            "day": self.day,
+            "day": day,
             "predicted": dict(list(self.predicted.items())[-60:]),
         }
+
+    def _save(self, now: bool = False) -> None:
         if now:
-            self.hass.async_create_task(self._store.async_save(data()))
+            self.hass.async_create_task(self._store.async_save(self._data()))
         else:
-            self._store.async_delay_save(data, 120)
+            self._store.async_delay_save(self._data, 60)
 
     # --- inputs ----------------------------------------------------------------
     @staticmethod
     def _new_day(d: date) -> dict[str, Any]:
         return {"date": d.isoformat(), "heat": 0.0, "user_off_h": 0.0, "cooling_h": 0.0,
-                "solar": None, **empty_features()}
+                "bridged_h": 0.0, "solar": None, **empty_features()}
 
     def _room_temperature(self, target: bool = False) -> float:
         """Rooms that count (thermostats on, sensors): actual mean, or target mean."""
@@ -314,16 +325,28 @@ class HeatForecaster:
             self.model = fit(self.records)
             self.hass.async_create_task(self._async_refresh())
         last, self._last_time = self._last_time, now
-        if last is None or now <= last or now - last > MAX_GAP:
+        if last is None or now <= last or now - last > RESUME_GAP:
             return
+        # never count time from before today's midnight into today
+        midnight = dt_util.as_utc(dt_util.start_of_local_day())
+        if last < midnight <= now:
+            last = midnight
         hours = (now - last).total_seconds() / 3600
+        bridged = now - last > MAX_GAP  # a reload / restart: nothing measured in between
         cop = self.coordinator.cop
         day = self.day
-        if cop.mode == "heating" and cop.thermal_kw is not None:
+        if bridged:
+            # heat in the gap: the day's average so far (the current reading may be a
+            # start-up value); the weather and room temperature of now stand in for the gap
+            rate = day["heat"] / day["hours"] if day["hours"] >= 1 else 0.0
+            day["heat"] += rate * hours
+            day["bridged_h"] = day.get("bridged_h", 0.0) + hours
+        elif cop.mode == "heating" and cop.thermal_kw is not None:
             day["heat"] += cop.thermal_kw * hours
-        if cop.mode == "cooling":
+        if cop.mode == "cooling" and not bridged:
             day["cooling_h"] += hours
-        if self.coordinator.value("h", H_SPACE_ONOFF) == 0 and not self.coordinator.smart.paused_by_us:
+        if (not bridged and self.coordinator.value("h", H_SPACE_ONOFF) == 0
+                and not self.coordinator.smart.paused_by_us):
             day["user_off_h"] += hours
         outdoor, wind, bearing = self._weather_now()
         if outdoor is None:
@@ -339,8 +362,8 @@ class HeatForecaster:
     def _close_day(self, day: dict[str, Any]) -> None:
         rec = dict(day)
         rec["heat"] = round(rec["heat"], 2)
-        rec["usable"] = (rec["hours"] >= MIN_COVERAGE_H and rec["user_off_h"] <= MAX_USER_OFF_H
-                         and rec["cooling_h"] <= 1.0)
+        rec.pop("last", None)
+        rec["usable"] = not self.unusable_reason(rec)
         if rec["date"] in self.predicted:
             rec["predicted"] = round(self.predicted[rec["date"]], 2)
         self.records = [r for r in self.records if r["date"] != rec["date"]] + [rec]
@@ -521,10 +544,27 @@ class HeatForecaster:
                 }
         return None
 
+    @staticmethod
+    def unusable_reason(rec: dict[str, Any]) -> str | None:
+        """Why a day can't be learnt from (None: usable)."""
+        if rec["hours"] < MIN_COVERAGE_H:
+            return f"only {rec['hours']:.1f} h measured (needs {MIN_COVERAGE_H:.0f})"
+        if rec.get("user_off_h", 0) > MAX_USER_OFF_H:
+            return f"space heating off by hand {rec['user_off_h']:.1f} h"
+        if rec.get("cooling_h", 0) > 1.0:
+            return f"cooling {rec['cooling_h']:.1f} h"
+        return None
+
     @property
     def history(self) -> list[dict[str, Any]]:
-        return [
-            {"date": r["date"], "actual_kwh": r["heat"], "predicted_kwh": r.get("predicted"),
-             "usable": r.get("usable")}
-            for r in self.records[-7:]
-        ]
+        out = []
+        for r in self.records[-7:]:
+            item = {"date": r["date"], "actual_kwh": r["heat"], "predicted_kwh": r.get("predicted"),
+                    "usable": r.get("usable"), "hours": round(r.get("hours", 0), 1)}
+            if r.get("bridged_h"):
+                item["bridged_h"] = round(r["bridged_h"], 2)
+            reason = self.unusable_reason(r)
+            if reason:
+                item["not_used"] = reason
+            out.append(item)
+        return out

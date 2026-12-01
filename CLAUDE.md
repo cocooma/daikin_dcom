@@ -182,6 +182,10 @@ design decisions and working conventions behind it.
   "solar today" sensor). Outdoor temperature and wind come from the weather entity (same source as the forecast),
   room temperature from the smart controller's rooms (on, available) or the room target.
 * Usable day: ≥ 20 h measured, ≤ 2 h space heating off by hand, ≤ 1 h cooling.
+* Reload/restart resistant: the running day is saved (delay 60 s, and awaited in `async_stop` on unload) with
+  `last` = last sample time; on load the same day resumes and a gap ≤ RESUME_GAP 60 min is bridged (heat = day's
+  average rate × gap, features from the current weather/room, `bridged_h`; never across midnight). `history` shows
+  hours, bridged_h and `not_used` (reason from `unusable_reason`).
 * `fit()`: ridge-lightened least squares, pure Python (no numpy). Tiers: 7 days temperature (+ solar), 14 + wind,
   28 + wind sectors; rejects a ≤ 0, solar > 0, wind < 0 and falls back. Feature `hours` is the daily constant.
 * Forecast every 30 min via `weather.get_forecasts` (hourly, falls back to daily); today = measured so far +

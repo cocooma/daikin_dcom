@@ -130,7 +130,11 @@ design decisions and working conventions behind it.
   branch writes the curve target to reg 1 before reg 4 = 1. Starts are counted in `_track_compressor`, called from `_schedule` on every
   update even when the controller is disabled; counts persist in the switch's restore data.
 * Runtime state (enabled, paused_by_us, paused_reason, room offset, previous mode) persists through the switch's restore
-  data. The status sensor is a RestoreEntity: `hold_status()` shows its last state until `restore()` has run and an
+  data, and since 1.3.2 also a running compressor rest (`rest_until`, only if still in the future), soft landing
+  (`coasting`/`coast_since`, < SOFT_MAX), today's `charge_plan`, the slab estimate and per-zone manifold readings
+  (< SLAB_VALID) - `_restore_runtime`. Bug found on the real unit: a restart ended a rest early, the curve setpoint
+  went back silently and the unit restarted. pumps.py waits SAMPLE_STARTUP = 2 min after start before a slab sample
+  (the restored readings arrive with the switch restore). The status sensor is a RestoreEntity: `hold_status()` shows its last state until `restore()` has run and an
   evaluation gives something other than `waiting_for_data` (max STATUS_HOLD = 2 min; cleared by enable/disable). Window times/switch and curve points are their own restore entities; restoring them must not
   trigger writes (`set_curve(..., evaluate=False)`, `restore()` only notifies).
 * Settings split: curve points and window on the dashboard (entities, no reload); max LWT, thresholds and

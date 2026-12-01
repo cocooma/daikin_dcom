@@ -399,6 +399,7 @@ class SmartHeatingController:
         }
         prev = data.get("previous_weather_mode")
         self.previous_weather_mode = None if prev is None else int(prev)
+        self._restore_runtime(data)
         starts = data.get("starts") or {}
         if starts.get("day") == dt_util.as_local(dt_util.utcnow()).date().isoformat():
             self._starts_day = dt_util.as_local(dt_util.utcnow()).date()
@@ -407,6 +408,40 @@ class SmartHeatingController:
         # no immediate evaluation: the window time / switch entities restore
         # after this one. The next poll or minute tick evaluates.
         self._notify()
+
+    def _restore_runtime(self, data: dict[str, Any]) -> None:
+        """Running rest, soft landing, today's charge plan and slab readings survive a
+        reload / restart (before, a restart ended a rest early and the unit restarted)."""
+        now = dt_util.utcnow()
+
+        def when(key: str, src: dict[str, Any] = data) -> datetime | None:
+            v = dt_util.parse_datetime(src.get(key) or "") if src.get(key) else None
+            return None if v is None else dt_util.as_utc(v)
+
+        rest = when("rest_until")
+        if rest is not None and rest > now:
+            self.rest_until = rest
+            _LOGGER.debug("Smart heating: compressor rest resumed until %s", rest)
+        since = when("coast_since")
+        if data.get("coasting") and since is not None and now - since < SOFT_MAX:
+            self.coasting = True
+            self._coast_since = since
+        plan = data.get("charge_plan")
+        if isinstance(plan, dict) and plan.get("date") == dt_util.as_local(now).date().isoformat():
+            self.charge_plan = plan
+        slab = data.get("slab") or {}
+        measured = when("measured", slab)
+        if slab.get("temp") is not None and measured is not None and now - measured < SLAB_VALID:
+            self.slab_temp = float(slab["temp"])
+            self.slab_measured = measured
+        zones = {z.key: z for z in getattr(self.coordinator, "zones", [])}
+        for key, z in (data.get("zones") or {}).items():
+            zone = zones.get(key)
+            measured = when("measured", z)
+            if zone is None or z.get("slab") is None or measured is None or now - measured >= SLAB_VALID:
+                continue
+            zone.slab_temp = float(z["slab"])
+            zone.slab_measured = measured
 
     def hold_status(self, value: str | None) -> None:
         """Status sensor restore: keep showing the last status after a restart
@@ -435,6 +470,17 @@ class SmartHeatingController:
             "previous_weather_mode": self.previous_weather_mode,
             "thermostats_off": self.stats_off_by_us,
             "run_kw": self.run_kw,
+            "rest_until": None if self.rest_until is None else self.rest_until.isoformat(),
+            "coasting": self.coasting,
+            "coast_since": None if not self.coasting or self._coast_since is None
+            else self._coast_since.isoformat(),
+            "charge_plan": self.charge_plan,
+            "slab": {"temp": self.slab_temp,
+                     "measured": None if self.slab_measured is None else self.slab_measured.isoformat()},
+            "zones": {
+                z.key: {"slab": z.slab_temp, "measured": z.slab_measured.isoformat()}
+                for z in getattr(self.coordinator, "zones", []) if z.slab_measured is not None
+            },
             "starts": {
                 "day": None if self._starts_day is None else self._starts_day.isoformat(),
                 "all": self.starts_today,

@@ -694,7 +694,10 @@ How it learns:
   data: temperature (+ sun) from **7 days**, + wind from **14 days**, + wind direction from **28 days**. Until 7 days
   are collected the sensors are *unknown* and the `model` attribute says `learning: n of 7 days`.
 * Days with fewer than 20 measured hours, space heating switched off by hand for more than 2 hours, or cooling are
-  not learnt from. Up to 180 days are kept (across restarts).
+  not learnt from. Up to 180 days are kept (across restarts). The running day survives a reload or restart: gaps of
+  up to 60 minutes are bridged (heat at the day's average rate so far, weather and room temperature as on return),
+  so updating the integration or restarting Home Assistant no longer costs a day. The `last_days` attribute of the
+  forecast sensors shows each day's measured hours, bridged hours and, for a day not learnt from, the reason.
 * In a simulation with 7 % random day-to-day noise the forecast error went from about 20 % after a week to about
   10 % after three weeks and 6–7 % after four. Real houses add effects the model doesn't see (open windows, guests,
   cooking), so expect a few percent more.

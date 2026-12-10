@@ -192,7 +192,7 @@ class PumpController:
                 want, why = True, "after-run" if self._comp_prev == 0 else "heat pump running"
             elif calling:
                 want, why = True, "calling: " + ", ".join(
-                    f"{r.name} {r.temperature} °C < {r.target} °C" for r in calling_rooms
+                    f"{r.name} {r.temperature:.1f} °C < {r.target:.1f} °C" for r in calling_rooms
                 )
             elif self._sample_until is not None:
                 want, why = True, "slab sample"

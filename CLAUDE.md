@@ -180,12 +180,13 @@ design decisions and working conventions behind it.
 
 ## Heat demand forecast (`forecast.py`, prediction only)
 
-* Daily records in `homeassistant.helpers.storage.Store` (`daikin_dcom.<entry>.heat_forecast`, 180 days):
+* Daily records in `homeassistant.helpers.storage.Store` (`daikin_dcom.<entry>.heat_forecast`, MAX_RECORDS = 730 days: a new heating season starts with the last one learnt):
   heat = space-heating thermal kWh (COP tracker, heating mode), degree-hours (room − outdoor), wind × ΔT total and
   per sector N/E/S/W (bearing split between the two nearest), hours, the day's solar forecast (last value of the
   "solar today" sensor). Outdoor temperature and wind come from the weather entity (same source as the forecast),
   room temperature from the smart controller's rooms (on, available) or the room target.
-* Usable day: ≥ 20 h measured, ≤ 2 h space heating off by hand, ≤ 1 h cooling.
+* Usable day: ≥ 20 h measured, ≤ 2 h space heating off by hand, ≤ 1 h cooling, heat ≥ MIN_HEAT_KWH 0.5 (summer /
+  warm-paused days pulled the fit towards zero). `usable` is recomputed for all records on load.
 * Reload/restart resistant: the running day is saved (delay 60 s, and awaited in `async_stop` on unload) with
   `last` = last sample time; on load the same day resumes and a gap ≤ RESUME_GAP 60 min is bridged (heat = day's
   average rate × gap, features from the current weather/room, `bridged_h`; never across midnight). `history` shows

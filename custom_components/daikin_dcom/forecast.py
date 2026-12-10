@@ -50,12 +50,14 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = 1
-MAX_RECORDS = 180  # days kept
+MAX_RECORDS = 730  # days kept: two years, so a heating season starts with the last one learnt
 MAX_GAP = timedelta(minutes=5)  # longer gaps between samples are not counted ...
 RESUME_GAP = timedelta(minutes=60)  # ... unless short enough to bridge (reload, restart)
 REFRESH = timedelta(minutes=30)  # forecast refresh
 MIN_COVERAGE_H = 20.0  # a day needs this many measured hours to be learnt from
 MAX_USER_OFF_H = 2.0  # ... and space heating not switched off by hand for longer
+MIN_HEAT_KWH = 0.5  # ... and some space heating: a day with none (warm weather, summer) says
+#                     nothing about how much heat cold weather needs and pulls the model to zero
 MIN_DAYS = 7  # model: temperature (+ solar)
 WIND_DAYS = 14  # + wind
 SECTOR_DAYS = 28  # + wind direction
@@ -228,6 +230,8 @@ class HeatForecaster:
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
         self.records = list(data.get("records", []))[-MAX_RECORDS:]
+        for rec in self.records:  # rules may have changed since the day was closed
+            rec["usable"] = not self.unusable_reason(rec)
         self.predicted = {str(k): float(v) for k, v in (data.get("predicted") or {}).items()}
         day = data.get("day")
         if day and day.get("date") == dt_util.now().date().isoformat():
@@ -553,6 +557,8 @@ class HeatForecaster:
             return f"space heating off by hand {rec['user_off_h']:.1f} h"
         if rec.get("cooling_h", 0) > 1.0:
             return f"cooling {rec['cooling_h']:.1f} h"
+        if rec.get("heat", 0) < MIN_HEAT_KWH:
+            return "no space heating"
         return None
 
     @property

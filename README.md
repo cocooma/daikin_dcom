@@ -693,8 +693,10 @@ How it learns:
 * It fits *heat = a·degree-hours + b·wind·degree-hours − c·solar + d* (least squares). The model grows with the
   data: temperature (+ sun) from **7 days**, + wind from **14 days**, + wind direction from **28 days**. Until 7 days
   are collected the sensors are *unknown* and the `model` attribute says `learning: n of 7 days`.
-* Days with fewer than 20 measured hours, space heating switched off by hand for more than 2 hours, or cooling are
-  not learnt from. Up to 180 days are kept (across restarts). The running day survives a reload or restart: gaps of
+* Days with fewer than 20 measured hours, space heating switched off by hand for more than 2 hours, cooling, or no
+  space heating at all (e.g. paused for warm weather all day) are not learnt from: a day without heating says
+  nothing about how much heat cold weather needs. Two years of days are kept (across restarts), so each heating
+  season starts with the previous one already learnt. The running day survives a reload or restart: gaps of
   up to 60 minutes are bridged (heat at the day's average rate so far, weather and room temperature as on return),
   so updating the integration or restarting Home Assistant no longer costs a day. The `last_days` attribute of the
   forecast sensors shows each day's measured hours, bridged hours and, for a day not learnt from, the reason.

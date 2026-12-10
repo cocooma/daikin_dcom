@@ -105,6 +105,7 @@ EMA_TAU = timedelta(minutes=60)  # outdoor temperature smoothing
 SETPOINT_MIN_INTERVAL = timedelta(minutes=10)  # between reg 1 writes
 MIN_ON_TIME = timedelta(minutes=30)  # before the controller pauses again
 MIN_OFF_TIME = timedelta(minutes=20)  # before the controller resumes
+STARTUP_HOLD = timedelta(minutes=2)  # after a start: no resume until the saved settings are back
 ROOM_STEP_INTERVAL = timedelta(minutes=45)  # between room offset steps
 ROOM_DEADBAND = 0.5  # degC room error before the offset moves
 TICK = timedelta(minutes=1)  # re-evaluate even without a poll (window edges)
@@ -369,6 +370,9 @@ class SmartHeatingController:
 
     # --- lifecycle ---------------------------------------------------------
     def start(self) -> None:
+        # the switches restore one by one, and each can trigger an evaluation; until all are
+        # back (demand-only in particular) a resume would be decided on default settings
+        self._startup_until = dt_util.utcnow() + STARTUP_HOLD
         self._unsubs.append(self.coordinator.async_add_listener(self._schedule))
         self._unsubs.append(
             async_track_time_interval(self.hass, lambda _now: self._schedule(), TICK)
@@ -1275,7 +1279,8 @@ class SmartHeatingController:
                 self._paused_reason = reason
                 self._last_onoff_change = now
         elif allowed and onoff == 0 and self.paused_by_us:
-            if since is None or since >= MIN_OFF_TIME:
+            starting = now < getattr(self, "_startup_until", now)
+            if not starting and (since is None or since >= MIN_OFF_TIME):
                 # setpoint is left alone while paused: put the curve target in first,
                 # so the unit doesn't restart against a stale (e.g. 25 °C rest) value
                 if c.value("h", H_LWT_HEAT_SP) != self.target_lwt:

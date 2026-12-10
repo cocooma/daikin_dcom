@@ -134,7 +134,10 @@ design decisions and working conventions behind it.
   (`coasting`/`coast_since`, < SOFT_MAX), today's `charge_plan`, the slab estimate and per-zone manifold readings
   (< SLAB_VALID) - `_restore_runtime`. Bug found on the real unit: a restart ended a rest early, the curve setpoint
   went back silently and the unit restarted. pumps.py waits SAMPLE_STARTUP = 2 min after start before a slab sample
-  (the restored readings arrive with the switch restore). The status sensor is a RestoreEntity: `hold_status()` shows its last state until `restore()` has run and an
+  (the restored readings arrive with the switch restore). Since 1.3.4 the controller does not resume (reg 4 = 1) for
+  STARTUP_HOLD = 2 min after `start()`: the switches restore one by one and the window/cloudy setters evaluate
+  before demand-only is back, so a restored `no_demand` pause was resumed on default settings and then held on by
+  MIN_ON_TIME (seen on the real unit after a restart; reproduced in simulation). Pausing stays allowed. The status sensor is a RestoreEntity: `hold_status()` shows its last state until `restore()` has run and an
   evaluation gives something other than `waiting_for_data` (max STATUS_HOLD = 2 min; cleared by enable/disable). Window times/switch and curve points are their own restore entities; restoring them must not
   trigger writes (`set_curve(..., evaluate=False)`, `restore()` only notifies).
 * Settings split: curve points and window on the dashboard (entities, no reload); max LWT, thresholds and

@@ -15,7 +15,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, H_WEATHER_COOL_OFFSET, H_WEATHER_HEAT_OFFSET
 from .coordinator import DcomCoordinator
-from .entity import DcomEntity
+from .entity import DcomEntity, DcomSettingEntity
 
 
 async def async_setup_entry(
@@ -80,7 +80,7 @@ class DcomOffsetNumber(DcomEntity, NumberEntity):
         await self.coordinator.async_write(self._register, int(round(value)))
 
 
-class DcomCurveNumber(DcomEntity, RestoreNumber):
+class DcomCurveNumber(DcomSettingEntity, RestoreNumber):
     """One point of the smart heating curve, adjustable from the dashboard.
 
     Changes apply immediately (no reload) and are restored after a restart.
@@ -130,7 +130,7 @@ class DcomCurveNumber(DcomEntity, RestoreNumber):
         self.async_write_ha_state()
 
 
-class DcomRestNumber(DcomEntity, RestoreNumber):
+class DcomRestNumber(DcomSettingEntity, RestoreNumber):
     """One point of the compressor rest curve (outdoor °C → rest minutes).
 
     Applies to the next rest, no reload; restored after a restart. Both rest
@@ -183,7 +183,7 @@ class DcomRestNumber(DcomEntity, RestoreNumber):
         self.async_write_ha_state()
 
 
-class DcomSoftToleranceNumber(DcomEntity, RestoreNumber):
+class DcomSoftToleranceNumber(DcomSettingEntity, RestoreNumber):
     """Soft landing tolerance: how far the rooms may head above / fall below target.
 
     Smaller = closer to target but more compressor starts."""

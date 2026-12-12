@@ -404,6 +404,7 @@ class SmartHeatingController:
         prev = data.get("previous_weather_mode")
         self.previous_weather_mode = None if prev is None else int(prev)
         self._restore_runtime(data)
+        self._restore_settings(data)
         starts = data.get("starts") or {}
         if starts.get("day") == dt_util.as_local(dt_util.utcnow()).date().isoformat():
             self._starts_day = dt_util.as_local(dt_util.utcnow()).date()
@@ -412,6 +413,23 @@ class SmartHeatingController:
         # no immediate evaluation: the window time / switch entities restore
         # after this one. The next poll or minute tick evaluates.
         self._notify()
+
+    _SAVED_FLAGS = ("window_enabled", "cloudy_enabled", "demand_only", "soft_landing", "charge_enabled")
+    _SAVED_TIMES = ("window_start", "window_end", "charge_end")
+
+    def _restore_settings(self, data: dict[str, Any]) -> None:
+        """Dashboard settings saved with the controller state as well: their own entities
+        restore them too, but those once restored nothing (saved as unavailable) and the
+        settings fell back to their defaults."""
+        saved = data.get("settings") or {}
+        for key in self._SAVED_FLAGS:
+            if isinstance(saved.get(key), bool):
+                setattr(self.settings, key, saved[key])
+        for key in self._SAVED_TIMES:
+            try:
+                setattr(self.settings, key, time.fromisoformat(saved[key]))
+            except (KeyError, TypeError, ValueError):
+                pass
 
     def _restore_runtime(self, data: dict[str, Any]) -> None:
         """Running rest, soft landing, today's charge plan and slab readings survive a
@@ -474,6 +492,10 @@ class SmartHeatingController:
             "previous_weather_mode": self.previous_weather_mode,
             "thermostats_off": self.stats_off_by_us,
             "run_kw": self.run_kw,
+            "settings": {
+                **{k: getattr(self.settings, k) for k in self._SAVED_FLAGS},
+                **{k: getattr(self.settings, k).strftime("%H:%M") for k in self._SAVED_TIMES},
+            },
             "rest_until": None if self.rest_until is None else self.rest_until.isoformat(),
             "coasting": self.coasting,
             "coast_since": None if not self.coasting or self._coast_since is None

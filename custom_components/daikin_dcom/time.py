@@ -11,7 +11,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import DOMAIN
 from .coordinator import DcomCoordinator
-from .entity import DcomEntity
+from .entity import DcomEntity, DcomSettingEntity
 
 
 async def async_setup_entry(
@@ -27,7 +27,7 @@ async def async_setup_entry(
     )
 
 
-class DcomSmartWindowTime(DcomEntity, TimeEntity, RestoreEntity):
+class DcomSmartWindowTime(DcomSettingEntity, TimeEntity, RestoreEntity):
     """Start or end of the window in which heating runs on mild days."""
 
     _attr_icon = "mdi:clock-outline"
@@ -65,7 +65,7 @@ class DcomSmartWindowTime(DcomEntity, TimeEntity, RestoreEntity):
         self.async_write_ha_state()
 
 
-class DcomSmartChargeEndTime(DcomEntity, TimeEntity, RestoreEntity):
+class DcomSmartChargeEndTime(DcomSettingEntity, TimeEntity, RestoreEntity):
     """When the evening slab charge must be finished (default 22:00)."""
 
     _attr_icon = "mdi:clock-end"

@@ -15,3 +15,15 @@ class DcomEntity(CoordinatorEntity[DcomCoordinator]):
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.entry.entry_id}_{key}"
         self._attr_device_info = coordinator.device_info
+
+
+class DcomSettingEntity(DcomEntity):
+    """A setting kept in Home Assistant, not read from the unit.
+
+    Always available: shown unavailable while Modbus was down, Home Assistant saved
+    "unavailable" as its last state and the setting came back at its default after
+    the next restart."""
+
+    @property
+    def available(self) -> bool:
+        return True

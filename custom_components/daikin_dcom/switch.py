@@ -11,7 +11,7 @@ from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 
 from .const import DOMAIN, H_QUIET_MODE
 from .coordinator import DcomCoordinator
-from .entity import DcomEntity
+from .entity import DcomEntity, DcomSettingEntity
 
 
 async def async_setup_entry(
@@ -60,7 +60,7 @@ class _SmartData(ExtraStoredData):
         return self.data
 
 
-class DcomSmartHeatingSwitch(DcomEntity, SwitchEntity, RestoreEntity):
+class DcomSmartHeatingSwitch(DcomSettingEntity, SwitchEntity, RestoreEntity):
     """Enables the HA-side heating curve and mild-day scheduling (smart.py)."""
 
     _attr_name = "Smart heating control"
@@ -97,7 +97,7 @@ class DcomSmartHeatingSwitch(DcomEntity, SwitchEntity, RestoreEntity):
         self.async_write_ha_state()
 
 
-class DcomSmartWindowSwitch(DcomEntity, SwitchEntity, RestoreEntity):
+class DcomSmartWindowSwitch(DcomSettingEntity, SwitchEntity, RestoreEntity):
     """On: on mild days heat only inside the window. Off: no time restriction."""
 
     _attr_name = "Smart heating mild-day window"
@@ -126,7 +126,7 @@ class DcomSmartWindowSwitch(DcomEntity, SwitchEntity, RestoreEntity):
         self.async_write_ha_state()
 
 
-class DcomSmartCloudySwitch(DcomEntity, SwitchEntity, RestoreEntity):
+class DcomSmartCloudySwitch(DcomSettingEntity, SwitchEntity, RestoreEntity):
     """On: when it is cloudy AND a thermostat calls for heat, the mild-day window
     is not enforced. Needs the weather entity option. Off: window always enforced."""
 
@@ -156,7 +156,7 @@ class DcomSmartCloudySwitch(DcomEntity, SwitchEntity, RestoreEntity):
         self.async_write_ha_state()
 
 
-class DcomSmartDemandSwitch(DcomEntity, SwitchEntity, RestoreEntity):
+class DcomSmartDemandSwitch(DcomSettingEntity, SwitchEntity, RestoreEntity):
     """On: space heating only runs while a selected thermostat calls for heat."""
 
     _attr_name = "Smart heating heat only on thermostat demand"
@@ -185,7 +185,7 @@ class DcomSmartDemandSwitch(DcomEntity, SwitchEntity, RestoreEntity):
         self.async_write_ha_state()
 
 
-class DcomSmartToggle(DcomEntity, SwitchEntity, RestoreEntity):
+class DcomSmartToggle(DcomSettingEntity, SwitchEntity, RestoreEntity):
     """A smart heating on/off setting kept in SmartSettings (restored after a restart)."""
 
     def __init__(self, coordinator: DcomCoordinator, key: str, name: str, icon: str,
@@ -216,7 +216,7 @@ class DcomSmartToggle(DcomEntity, SwitchEntity, RestoreEntity):
         self.async_write_ha_state()
 
 
-class DcomPumpControlSwitch(DcomEntity, SwitchEntity, RestoreEntity):
+class DcomPumpControlSwitch(DcomSettingEntity, SwitchEntity, RestoreEntity):
     """The integration switches the floor circulation pumps. Off: both pumps on."""
 
     _attr_name = "Circulation pump control"

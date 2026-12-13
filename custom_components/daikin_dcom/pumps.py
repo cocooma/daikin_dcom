@@ -103,7 +103,7 @@ class PumpController:
         if not self.zones:
             return
         self._unsubs.append(self.coordinator.async_add_listener(self._schedule))
-        self._unsubs.append(async_track_time_interval(self.hass, lambda _n: self._schedule(), timedelta(minutes=1)))
+        self._unsubs.append(async_track_time_interval(self.hass, self._tick, timedelta(minutes=1)))
 
     def stop(self) -> None:
         for unsub in self._unsubs:
@@ -122,6 +122,11 @@ class PumpController:
         """Re-evaluate soon (a virtual thermostat changed)."""
         if self.zones:
             self._schedule()
+
+    @callback
+    def _tick(self, _now: datetime) -> None:
+        # must be a @callback: HA runs a plain function (like a lambda) in a worker thread
+        self._schedule()
 
     @callback
     def _schedule(self) -> None:

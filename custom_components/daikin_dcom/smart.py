@@ -375,7 +375,7 @@ class SmartHeatingController:
         self._startup_until = dt_util.utcnow() + STARTUP_HOLD
         self._unsubs.append(self.coordinator.async_add_listener(self._schedule))
         self._unsubs.append(
-            async_track_time_interval(self.hass, lambda _now: self._schedule(), TICK)
+            async_track_time_interval(self.hass, self._tick, TICK)
         )
 
     def stop(self) -> None:
@@ -546,6 +546,11 @@ class SmartHeatingController:
         self._notify()
 
     # --- evaluation --------------------------------------------------------
+    @callback
+    def _tick(self, _now: datetime) -> None:
+        # must be a @callback: HA runs a plain function (like a lambda) in a worker thread
+        self._schedule()
+
     @callback
     def _schedule(self) -> None:
         self._track_compressor(dt_util.utcnow())

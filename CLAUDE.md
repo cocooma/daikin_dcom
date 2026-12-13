@@ -186,6 +186,10 @@ design decisions and working conventions behind it.
   every 10 min while faulty, cleared when right again. Slab estimate requires a pump on (`pumps.any_on`). The ESPHome board must lose its own
   thermostat->pump logic and keep an api.connected fail-safe.
 
+* Timer and listener callbacks must be `@callback` methods (or coroutines): HA runs a plain function - a lambda
+  too - in a worker thread, where `hass.async_create_task` is rejected. Until 1.3.6 the minute ticks of smart.py and
+  pumps.py were lambdas and every tick failed (reported by HA's thread checks); evaluations only ran on polls.
+
 ## Heat demand forecast (`forecast.py`, prediction only)
 
 * Daily records in `homeassistant.helpers.storage.Store` (`daikin_dcom.<entry>.heat_forecast`, MAX_RECORDS = 730 days: a new heating season starts with the last one learnt):

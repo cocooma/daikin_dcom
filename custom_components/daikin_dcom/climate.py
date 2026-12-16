@@ -12,7 +12,7 @@ from homeassistant.components.climate import (
     PRESET_NONE,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
+from homeassistant.const import ATTR_TEMPERATURE, MAJOR_VERSION, MINOR_VERSION, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
@@ -51,6 +51,29 @@ from .entity import DcomEntity
 from .zones import TARGET_MAX, TARGET_MIN, TARGET_STEP, room_name
 
 
+if (MAJOR_VERSION, MINOR_VERSION) >= (2026, 11):
+
+    class _NativeTemperature:
+        """HA 2026.11+ reads the native_ temperature properties itself."""
+
+else:
+
+    class _NativeTemperature:
+        """Older HA only knows the old names: map them to the native_ ones."""
+
+        @property
+        def temperature_unit(self) -> str:
+            return self._attr_native_temperature_unit
+
+        @property
+        def current_temperature(self) -> float | None:
+            return self.native_current_temperature
+
+        @property
+        def target_temperature(self) -> float | None:
+            return self.native_target_temperature
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -62,7 +85,7 @@ async def async_setup_entry(
     )
 
 
-class DcomSpaceClimate(DcomEntity, ClimateEntity):
+class DcomSpaceClimate(DcomEntity, _NativeTemperature, ClimateEntity):
     """Space heating + cooling in a single climate entity.
 
     HVAC modes map to registers 3 (operation mode) and 4 (space on/off):
@@ -82,7 +105,7 @@ class DcomSpaceClimate(DcomEntity, ClimateEntity):
     """
 
     _attr_name = "Space heating/cooling"
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL, HVACMode.AUTO]
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
@@ -158,14 +181,14 @@ class DcomSpaceClimate(DcomEntity, ClimateEntity):
         return HVACAction.IDLE
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         c = self.coordinator
         if c.control_mode == CONTROL_LWT:
             return c.temp("i", I_LWT_PRE_PHE)
         return c.temp("i", I_ROOM_TEMP)
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         return self.coordinator.value("h", self._target_reg)
 
     @property
@@ -212,7 +235,7 @@ class DcomSpaceClimate(DcomEntity, ClimateEntity):
         await self.coordinator.async_write(self._target_reg, int(round(temp)))
 
 
-class DcomDhwClimate(DcomEntity, ClimateEntity):
+class DcomDhwClimate(DcomEntity, _NativeTemperature, ClimateEntity):
     """Domestic hot water as a separate climate entity.
 
     off  -> DHW reheat off (reg 12 = 0)
@@ -221,7 +244,7 @@ class DcomDhwClimate(DcomEntity, ClimateEntity):
     """
 
     _attr_name = "Domestic hot water"
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT]
     _attr_preset_modes = [PRESET_NONE, PRESET_BOOST]
     _attr_supported_features = (
@@ -264,11 +287,11 @@ class DcomDhwClimate(DcomEntity, ClimateEntity):
         return HVACAction.IDLE
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return self.coordinator.temp("i", I_DHW_TEMP)
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         return self.coordinator.value("h", H_DHW_SP)
 
     @property
@@ -294,14 +317,14 @@ class DcomDhwClimate(DcomEntity, ClimateEntity):
         )
 
 
-class DcomRoomClimate(DcomEntity, ClimateEntity, RestoreEntity):
+class DcomRoomClimate(DcomEntity, _NativeTemperature, ClimateEntity, RestoreEntity):
     """Virtual thermostat of a room (one temperature sensor) on a floor zone.
 
     It calls for heat (hvac_action heating) at target - 0.3 °C, until target; that
     runs its floor's circulation pump and counts as demand for smart heating.
     """
 
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
@@ -349,11 +372,11 @@ class DcomRoomClimate(DcomEntity, ClimateEntity, RestoreEntity):
         return True  # virtual: independent of the Modbus connection
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return self._room.temperature
 
     @property
-    def target_temperature(self) -> float:
+    def native_target_temperature(self) -> float:
         return self._room.target
 
     @property

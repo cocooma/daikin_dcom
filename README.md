@@ -259,6 +259,7 @@ Set from the dashboard rather than the options; changes apply immediately and ar
 | Smart heating window start / end (time) | 11:00 / 17:00 | On mild days heating runs only in this window. Pick the warmest hours for the best COP. May cross midnight; start = end means all day |
 | Smart heating mild-day window (switch) | on | Off: no time restriction on mild days; only the "no space heating above" limit applies |
 | Smart heating heat only on thermostat demand (switch) | off | On: space heating only runs while a selected thermostat calls for heat, see [Heat only on thermostat demand](#heat-only-on-thermostat-demand-optional) |
+| Smart heating soft stop (switch) | on | On: before a no-demand pause the setpoint drops to 25 °C and the pumps circulate for 10 min, then space heating goes off; off: it goes off at once. See [Heat only on thermostat demand](#heat-only-on-thermostat-demand-optional) |
 | Smart heating soft landing (switch) | off | Ends a run early when the rooms will reach target from the floor's stored heat, see [Soft landing](#soft-landing-optional) |
 | Smart heating soft landing tolerance (number) | 0.5 °C | How far the rooms may head above / fall below target before soft landing acts |
 | Smart heating evening slab charge (switch) | off | Charges the floor in the evening for the night, see [Evening slab charge](#evening-slab-charge-optional) |
@@ -350,6 +351,15 @@ the thermostats selected for [room correction](#room-correction-optional) is cal
   usual rather than leaving the house cold.
 * While the controller itself holds the thermostats off for warm weather, it is skipped, so heating can restart
   and switch them back on.
+* **Soft stop** (switch *Smart heating soft stop*, on by default; switching it off during a soft stop ends it).
+  Space heating doesn't go off at once: the LWT setpoint is first lowered to 25 °C, so the compressor
+  stops, while space heating, the unit's pump and the floor circulation pumps keep the water moving for **10 min**.
+  Then space heating goes off (status *Stopping (no demand)* meanwhile, `soft_stop_until` attribute). A thermostat
+  calling during those 10 minutes cancels it and the curve setpoint goes straight back. The soft stop survives a
+  restart: if Home Assistant was down past its end, heating is switched off on the next evaluation. Each step is in
+  the logbook.
+* Every thermostat that starts or stops calling for heat gets a logbook entry on *Smart heating status* (room,
+  temperature and target).
 * Status: `paused_no_demand`. The target LWT sensor shows `demand_only`, `last_heat_demand` (time a thermostat
   last called) and `rooms_calling_for_heat`.
 * The state of the switch is restored after a restart. Off by default.

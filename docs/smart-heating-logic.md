@@ -54,7 +54,7 @@ flowchart TD
     q4 -- yes --> early["heating_early_start<br/>(until within 0.3 °C and min run done)"] --> dem
     q4 -- no --> mild["Pause<br/>paused_mild_outside_window"] --> chg
     dem{"Heat only on thermostat demand switch on,<br/>a thermostat readable, none held off by us,<br/>and none calling for 10 min?"}
-    dem -- yes --> nodemand["Pause<br/>paused_no_demand"] --> chg
+    dem -- yes --> nodemand["Soft stop: setpoint 25 °C, pumps on 10 min<br/>(stopping_no_demand), then pause<br/>paused_no_demand"] --> chg
     dem -- no --> heat["Heat<br/>heating / override status"]
     chg{"Evening slab charge planned now<br/>and rooms not 1 °C above target?"}
     chg -- yes --> charge["Heat<br/>heating_slab_charge<br/>(setpoint ≥ room target + 6 °C)"]

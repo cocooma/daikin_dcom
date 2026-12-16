@@ -110,6 +110,14 @@ design decisions and working conventions behind it.
   `paused_no_demand`) once no selected thermostat has called (same calling test as the cloudy override) for
   DEMAND_HOLD = 10 min. Inactive when no thermostat is readable, and while `stats_off_by_us` (else the warm-weather
   thermostats could never be restored). `calling_rooms` is computed once per evaluation in `_evaluate`.
+  Soft stop (1.4.0, user request: heat was trapped in the unit when reg 4 went off at once; restore switch
+  `smart_soft_stop`, default on, `set_soft_stop`, saved in `_SAVED_FLAGS`; off mid-stop ends it): a `no_demand` pause
+  first sets `soft_stop_until` = now + SOFT_STOP 10 min, writes reg 1 = 25 (held like a rest, no new rest meanwhile),
+  keeps reg 4 = 1; pumps.py runs both floor pumps ("soft stop"); status `stopping_no_demand`; then reg 4 = 0.
+  Cancelled (curve setpoint written at once) when heating is allowed again; dropped when heating went off elsewhere;
+  rooms_off still switches off at once. Persisted (`soft_stop_until`) and restored even when past, so a restart
+  finishes the stop instead of leaving the unit on. `_log_calls` writes a logbook entry whenever a thermostat in
+  `calling_rooms` starts or stops calling (user request).
 * Thermostats off in warm weather (option `smart_warm_thermostats_off`, default off): when the controller has
   paused for "warm", the selected `climate` entities that are on are set to `off` via `climate.set_hvac_mode`
   (previous mode saved in `stats_off_by_us`, persisted as `thermostats_off`); restored when `paused_by_us`
@@ -224,6 +232,10 @@ design decisions and working conventions behind it.
   reliably free spot inside the plot, so the "now" text and the legend are rows below the chart; only the dot
   stays on the chart.
 * One combined climate entity for heating and cooling, separate DHW climate.
+* Climate entities implement the `native_` temperature properties (`native_current_temperature`,
+  `native_target_temperature`, `_attr_native_temperature_unit`; HA 2026.11 renamed them, old names removed in
+  2027.11). `_NativeTemperature` in climate.py maps the old names to them on HA < 2026.11, so the 2024.4 minimum
+  in hacs.json still holds. `min_temp`/`max_temp`/`target_temperature_step` were not renamed.
 * Everything user-facing is in English; strings live in `strings.json` and are copied to
   `translations/en.json` (keep them identical).
 

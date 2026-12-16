@@ -10,6 +10,7 @@ A zone's pump runs when (first match is the reason):
   must always be able to reach the floor)
 * evening slab charge running                        -> both pumps
 * soft landing (coasting)                            -> both pumps (spread the stored heat)
+* soft stop before a no-demand pause                 -> both pumps
 * compressor running for space heating or cooling    -> both pumps, and for
   OVERRUN after it stops (the heat in the pipes goes into the floor)
 * a room thermostat on any floor calls for heat     -> both pumps (the heat pump is
@@ -193,6 +194,8 @@ class PumpController:
                 want, why = True, "evening slab charge"
             elif getattr(smart, "coasting", False):
                 want, why = True, "soft landing: spreading the stored heat"
+            elif getattr(smart, "soft_stop_until", None) is not None:
+                want, why = True, "soft stop: circulating before the heat pump goes off"
             elif compressor:
                 want, why = True, "after-run" if self._comp_prev == 0 else "heat pump running"
             elif calling:

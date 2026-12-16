@@ -44,6 +44,7 @@ from .smart import (
     STATUS_PAUSED_NO_DEMAND,
     STATUS_PAUSED_ROOMS_OFF,
     STATUS_SLAB_CHARGE,
+    STATUS_SOFT_STOP,
     STATUS_PAUSED_WARM,
     STATUS_USER_OFF,
     STATUS_WAITING,
@@ -196,6 +197,7 @@ STATUS_ICONS = {
     STATUS_PAUSED_ROOMS_OFF: "mdi:thermometer-off",
     STATUS_PAUSED_NO_DEMAND: "mdi:pause-circle-outline",
     STATUS_PAUSED_COAST: "mdi:airplane-landing",
+    STATUS_SOFT_STOP: "mdi:timer-sand",
     STATUS_SLAB_CHARGE: "mdi:battery-charging-high",
     STATUS_COMPRESSOR_REST: "mdi:sleep",
 }
@@ -234,6 +236,7 @@ class DcomSmartStatusSensor(_SmartSensorBase, RestoreEntity):
         STATUS_PAUSED_COAST,
         STATUS_SLAB_CHARGE,
         STATUS_COMPRESSOR_REST,
+        STATUS_SOFT_STOP,
     ]
 
     def __init__(self, coordinator: DcomCoordinator) -> None:

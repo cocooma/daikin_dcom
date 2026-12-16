@@ -30,6 +30,8 @@ async def async_setup_entry(
                             "mdi:airplane-landing", "soft_landing", "set_soft_landing"),
             DcomSmartToggle(coordinator, "smart_slab_charge", "Smart heating evening slab charge",
                             "mdi:battery-charging-high", "charge_enabled", "set_charge"),
+            DcomSmartToggle(coordinator, "smart_soft_stop", "Smart heating soft stop",
+                            "mdi:timer-sand", "soft_stop", "set_soft_stop"),
         ]
     )
 

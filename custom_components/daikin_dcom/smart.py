@@ -127,11 +127,12 @@ STATUS_CLOUDY = "heating_cloudy_override"
 STATUS_COMPRESSOR_REST = "compressor_rest"
 STATUS_PAUSED_COAST = "paused_coasting"
 STATUS_SLAB_CHARGE = "heating_slab_charge"
+STATUS_SOFT_STOP = "stopping_no_demand"
 ALL_STATUSES = (
     STATUS_DISABLED, STATUS_WAITING, STATUS_COOLING, STATUS_USER_OFF, STATUS_DEFROST,
     STATUS_ACTIVE, STATUS_PAUSED_WARM, STATUS_PAUSED_MILD, STATUS_PAUSED_ROOMS_OFF,
     STATUS_PAUSED_NO_DEMAND, STATUS_EARLY_START, STATUS_CLOUDY, STATUS_COMPRESSOR_REST,
-    STATUS_PAUSED_COAST, STATUS_SLAB_CHARGE,
+    STATUS_PAUSED_COAST, STATUS_SLAB_CHARGE, STATUS_SOFT_STOP,
 )
 # slab temperature from the return water while it circulates with the compressor off
 SLAB_SETTLE = timedelta(minutes=10)  # compressor off this long before the return water counts
@@ -166,6 +167,7 @@ CLOUDY_STATES = (
 CLOUDY_HOLD = timedelta(minutes=15)  # override ends after this long without cloud + demand
 CALLING_ACTIONS = ("heating", "preheating")  # thermostat hvac_action = asking for heat
 DEMAND_HOLD = timedelta(minutes=10)  # demand-only: pause after this long with no thermostat calling
+SOFT_STOP = timedelta(minutes=10)  # no-demand pause: setpoint at 25 °C, pumps circulating, then off
 CALLING_BAND = 0.3  # degC below target = calling, for thermostats without hvac_action
 
 # thermostat modes that count as "on" for heating
@@ -199,6 +201,7 @@ class SmartSettings:
     warm_stats_off: bool
     demand_only: bool  # runtime, "Smart heating: heat only on thermostat demand" switch
     soft_landing: bool  # runtime switch
+    soft_stop: bool  # runtime switch: circulate before a no-demand pause
     soft_tolerance: float  # runtime number, degC
     charge_enabled: bool  # runtime switch
     charge_end: time  # runtime time entity
@@ -238,6 +241,7 @@ class SmartSettings:
             warm_stats_off=bool(o[CONF_SMART_WARM_STATS_OFF]),
             demand_only=False,
             soft_landing=False,
+            soft_stop=True,
             soft_tolerance=SOFT_TOLERANCE_DEFAULT,
             charge_enabled=False,
             charge_end=time(22, 0),
@@ -352,6 +356,9 @@ class SmartHeatingController:
         self.last_stop: tuple[datetime, str] | None = None  # diagnostics
         self.status_entity_id: str | None = None  # set by the status sensor, for the logbook
         self.rest_until: datetime | None = None
+        # soft stop before a no-demand pause: when space heating goes off
+        self.soft_stop_until: datetime | None = None
+        self._prev_calling: set[str] | None = None  # for the thermostat call log
         self.starts_today = 0
         self.heating_starts_today = 0
         self._starts_day = None
@@ -414,7 +421,8 @@ class SmartHeatingController:
         # after this one. The next poll or minute tick evaluates.
         self._notify()
 
-    _SAVED_FLAGS = ("window_enabled", "cloudy_enabled", "demand_only", "soft_landing", "charge_enabled")
+    _SAVED_FLAGS = ("window_enabled", "cloudy_enabled", "demand_only", "soft_landing", "charge_enabled",
+                    "soft_stop")
     _SAVED_TIMES = ("window_start", "window_end", "charge_end")
 
     def _restore_settings(self, data: dict[str, Any]) -> None:
@@ -440,6 +448,11 @@ class SmartHeatingController:
             v = dt_util.parse_datetime(src.get(key) or "") if src.get(key) else None
             return None if v is None else dt_util.as_utc(v)
 
+        soft = when("soft_stop_until")
+        if soft is not None:
+            # also when already past: the next evaluation finishes it (heating off),
+            # so a restart in the middle doesn't leave the unit running
+            self.soft_stop_until = soft
         rest = when("rest_until")
         if rest is not None and rest > now:
             self.rest_until = rest
@@ -497,6 +510,7 @@ class SmartHeatingController:
                 **{k: getattr(self.settings, k).strftime("%H:%M") for k in self._SAVED_TIMES},
             },
             "rest_until": None if self.rest_until is None else self.rest_until.isoformat(),
+            "soft_stop_until": None if self.soft_stop_until is None else self.soft_stop_until.isoformat(),
             "coasting": self.coasting,
             "coast_since": None if not self.coasting or self._coast_since is None
             else self._coast_since.isoformat(),
@@ -627,7 +641,8 @@ class SmartHeatingController:
                 _LOGGER.debug("Smart heating: compressor rest dropped, heating paused")
             self.rest_until = None
             return False
-        if stop is not None and c.value("h", H_SPACE_ONOFF) == 1 and not self.charge_active:
+        if (stop is not None and c.value("h", H_SPACE_ONOFF) == 1 and not self.charge_active
+                and self.soft_stop_until is None):
             self.rest_until = stop + self.rest_time
             minutes = int(self.rest_time.total_seconds() // 60)
             self._log(
@@ -650,6 +665,30 @@ class SmartHeatingController:
             self._last_setpoint_write = None  # put the curve back straight away
             return False
         return True
+
+    def _room_label(self, entity_id: str) -> str:
+        state = self.hass.states.get(entity_id)
+        name = state.attributes.get("friendly_name") if state is not None else None
+        return name or entity_id
+
+    def _log_calls(self) -> None:
+        """Logbook entry when a thermostat starts or stops calling for heat."""
+        now_calling = set(self.calling_rooms)
+        prev, self._prev_calling = self._prev_calling, now_calling
+        if prev is None:
+            return  # first evaluation after a start: nothing to compare with
+        rooms = {r["entity"]: r for r in self.rooms}
+
+        def detail(entity: str) -> str:
+            r = rooms.get(entity) or {}
+            if r.get("temperature") is None or r.get("target") is None:
+                return ""
+            return f" ({r['temperature']:.1f} °C, target {r['target']:.1f} °C)"
+
+        for entity in sorted(prev - now_calling):
+            self._log(f"{self._room_label(entity)} stopped calling for heat (idle){detail(entity)}")
+        for entity in sorted(now_calling - prev):
+            self._log(f"{self._room_label(entity)} calling for heat{detail(entity)}")
 
     def _log(self, message: str) -> None:
         """Logbook / Activity entry on the status sensor, plus the HA log."""
@@ -982,6 +1021,12 @@ class SmartHeatingController:
                 )
 
     # --- evening slab charge ----------------------------------------------------
+    def set_soft_stop(self, enabled: bool) -> None:
+        """Soft stop before a no-demand pause on / off (switch entity). Switching it off
+        during a soft stop ends it: heating goes off on the next evaluation."""
+        self.settings.soft_stop = enabled
+        self._schedule()
+
     def set_soft_landing(self, enabled: bool) -> None:
         self.settings.soft_landing = enabled
         if not enabled:
@@ -1255,6 +1300,7 @@ class SmartHeatingController:
         self.calling_rooms = [
             r["entity"] for r in self.rooms if r["thermostat"] and r["available"] and r.get("calling")
         ]
+        self._log_calls()
         self._update_trend(now)
         self._update_room_offset(now)
         self.curve_value = curve_lwt(s, self.outdoor_avg)
@@ -1267,7 +1313,8 @@ class SmartHeatingController:
         self.target_lwt = target
         resting = self._update_rest(now)
         self._update_coasting(now, onoff)
-        if resting or self.coasting:
+        stopping = self.soft_stop_until is not None
+        if resting or self.coasting or stopping:
             # keep space heating (and the pump) on, but below the water temperature
             target = LWT_FLOOR
         current = c.value("h", H_LWT_HEAT_SP)
@@ -1275,6 +1322,7 @@ class SmartHeatingController:
         due = not paused and (
             resting
             or self.coasting
+            or stopping
             or self._last_setpoint_write is None
             or now - self._last_setpoint_write >= SETPOINT_MIN_INTERVAL
             or current is None
@@ -1298,13 +1346,44 @@ class SmartHeatingController:
         since = (
             None if self._last_onoff_change is None else now - self._last_onoff_change
         )
+        if self.soft_stop_until is not None and (allowed or onoff == 0 or reason == "rooms_off"):
+            # a room calls again, heating went off elsewhere, or every thermostat was
+            # switched off (that one stops at once, by choice)
+            if allowed and onoff == 1:
+                self._log(
+                    "Soft stop cancelled: "
+                    + (", ".join(self._room_label(e) for e in self.calling_rooms) or "heating allowed again")
+                    + f" calling for heat; LWT target back to {self.target_lwt} °C"
+                )
+                await c.async_write(H_LWT_HEAT_SP, self.target_lwt)
+                self._last_setpoint_write = now
+            self.soft_stop_until = None
         if not allowed and onoff == 1:
             # every thermostat switched off: no reason to finish the minimum run
             if since is None or since >= MIN_ON_TIME or reason == "rooms_off":
-                await c.async_write(H_SPACE_ONOFF, 0)
-                self.paused_by_us = True
-                self._paused_reason = reason
-                self._last_onoff_change = now
+                if reason == "no_demand" and self.soft_stop_until is None and self.settings.soft_stop:
+                    # soft stop: let the compressor stop and the water circulate before
+                    # space heating (and with it the unit's pump) goes off
+                    self.soft_stop_until = now + SOFT_STOP
+                    if current != LWT_FLOOR:
+                        await c.async_write(H_LWT_HEAT_SP, LWT_FLOOR)
+                        self._last_setpoint_write = now
+                    minutes = int(SOFT_STOP.total_seconds() // 60)
+                    self._log(
+                        "No thermostat calling for heat: soft stop, LWT target lowered to "
+                        f"{LWT_FLOOR} °C, pumps circulating; space heating off at "
+                        f"{_hm(self.soft_stop_until)} (in {minutes} min)"
+                    )
+                elif reason == "no_demand" and self.settings.soft_stop and now < self.soft_stop_until:
+                    pass  # still circulating
+                else:
+                    if self.soft_stop_until is not None:
+                        self._log("Soft stop done: space heating off")
+                        self.soft_stop_until = None
+                    await c.async_write(H_SPACE_ONOFF, 0)
+                    self.paused_by_us = True
+                    self._paused_reason = reason
+                    self._last_onoff_change = now
         elif allowed and onoff == 0 and self.paused_by_us:
             starting = now < getattr(self, "_startup_until", now)
             if not starting and (since is None or since >= MIN_OFF_TIME):
@@ -1330,6 +1409,8 @@ class SmartHeatingController:
                 "rooms_off": STATUS_PAUSED_ROOMS_OFF,
                 "no_demand": STATUS_PAUSED_NO_DEMAND,
             }.get(self._paused_reason, STATUS_PAUSED_MILD)
+        elif self.soft_stop_until is not None:
+            self.status = STATUS_SOFT_STOP
         elif self.rest_until is not None:
             self.status = STATUS_COMPRESSOR_REST
         elif self.charge_active:
@@ -1448,6 +1529,9 @@ class SmartHeatingController:
             "compressor_rest_until": None
             if self.rest_until is None
             else dt_util.as_local(self.rest_until).strftime("%H:%M"),
+            "soft_stop_until": None
+            if self.soft_stop_until is None
+            else dt_util.as_local(self.soft_stop_until).strftime("%H:%M"),
             "cloudy_override_enabled": s.cloudy_enabled and bool(s.weather_entity),
             "demand_only": s.demand_only,
             "last_heat_demand": None
@@ -1461,6 +1545,7 @@ class SmartHeatingController:
             "slab_measured": None if self.slab_measured is None else dt_util.as_local(self.slab_measured).strftime("%H:%M"),
             "room_trend_per_hour": None if self.room_trend is None else round(-self.room_trend, 2),
             "soft_landing": s.soft_landing,
+            "soft_stop": s.soft_stop,
             "coasting": self.coasting,
             "soft_landing_tolerance": s.soft_tolerance,
             "slab_charge": s.charge_enabled,

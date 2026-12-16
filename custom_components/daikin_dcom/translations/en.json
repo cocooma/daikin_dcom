@@ -105,7 +105,8 @@
           "heating_cloudy_override": "Heating (cloudy, thermostat calling)",
           "compressor_rest": "Compressor resting",
           "paused_coasting": "Paused (soft landing: rooms will reach target)",
-          "heating_slab_charge": "Heating (evening slab charge)"
+          "heating_slab_charge": "Heating (evening slab charge)",
+          "stopping_no_demand": "Stopping (no demand): circulating before heating goes off"
         }
       }
     }

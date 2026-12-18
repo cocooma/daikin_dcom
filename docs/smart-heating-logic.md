@@ -105,7 +105,7 @@ flowchart TD
     e0(["Every evaluation until the charge starts"]) --> e1{"Evening slab charge on?"}
     e1 -- yes --> e2{"Floor already warm<br/>(slab ≥ room target + 2.5 °C)?"}
     e2 -- yes --> e3["No charge today"]
-    e2 -- no --> e4["Minutes = night heat need (forecast)<br/>÷ heat output, 30–240 min<br/>(90 min while the forecast learns)"]
+    e2 -- no --> e4["Minutes = night heat need (forecast)<br/>÷ average output of earlier charges, 30–240 min<br/>(90 min while the forecast learns)"]
     e4 --> e5["Heat from end time − minutes<br/>until the end time (22:00)"]
 ```
 

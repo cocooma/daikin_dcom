@@ -150,6 +150,9 @@ TREND_MIN = timedelta(minutes=20)  # ... at least
 CHARGE_MIN = 30  # minutes
 CHARGE_MAX = 240
 CHARGE_FALLBACK = 90  # minutes when the forecast has not learnt yet (and it is mild or colder)
+CHARGE_LEARN_MIN_H = 0.5  # shortest measured charge that updates the learnt charge output
+CHARGE_LEARN_ALPHA = 0.3
+CHARGE_SAMPLE_GAP = timedelta(minutes=10)  # longer gaps between samples are not counted
 CHARGE_OVERHEAT = 1.0  # hold the charge while the rooms are this much above target
 NIGHT_HOURS = 9  # night length when the mild-day window is off
 CHARGE_LWT_RISE = 6  # degC above the room target: minimum setpoint while charging
@@ -334,6 +337,8 @@ class SmartHeatingController:
         self.coasting = False
         self._coast_since: datetime | None = None
         self.run_kw = RUN_KW_DEFAULT
+        self.charge_kw: float | None = None  # average output over a charge, rests included
+        self._charge_sample: datetime | None = None
         self.charge_plan: dict[str, Any] | None = None
         self.charge_active = False
         self._cold_since: datetime | None = None
@@ -405,6 +410,7 @@ class SmartHeatingController:
         self._restored = True
         self.room_offset = int(data.get("room_offset", 0))
         self.run_kw = _float(data.get("run_kw")) or RUN_KW_DEFAULT
+        self.charge_kw = _float(data.get("charge_kw"))
         self.stats_off_by_us = {
             str(k): str(v) for k, v in (data.get("thermostats_off") or {}).items()
         }
@@ -505,6 +511,7 @@ class SmartHeatingController:
             "previous_weather_mode": self.previous_weather_mode,
             "thermostats_off": self.stats_off_by_us,
             "run_kw": self.run_kw,
+            "charge_kw": self.charge_kw,
             "settings": {
                 **{k: getattr(self.settings, k) for k in self._SAVED_FLAGS},
                 **{k: getattr(self.settings, k).strftime("%H:%M") for k in self._SAVED_TIMES},
@@ -641,7 +648,7 @@ class SmartHeatingController:
                 _LOGGER.debug("Smart heating: compressor rest dropped, heating paused")
             self.rest_until = None
             return False
-        if (stop is not None and c.value("h", H_SPACE_ONOFF) == 1 and not self.charge_active
+        if (stop is not None and c.value("h", H_SPACE_ONOFF) == 1
                 and self.soft_stop_until is None):
             self.rest_until = stop + self.rest_time
             minutes = int(self.rest_time.total_seconds() // 60)
@@ -1046,6 +1053,36 @@ class SmartHeatingController:
             self.charge_plan = None  # re-plan with the new settings
         self._schedule()
 
+    def _measure_charge(self, now: datetime) -> None:
+        """Add up the heat delivered and the time of the running charge, in the plan
+        itself so a restart keeps it. Compressor rests and hot water count as time."""
+        last, self._charge_sample = self._charge_sample, now if self.charge_active else None
+        plan = self.charge_plan
+        if last is None or not self.charge_active or not plan or now - last > CHARGE_SAMPLE_GAP:
+            return
+        kw = getattr(getattr(self.coordinator, "cop", None), "thermal_kw", None)
+        if self.coordinator.value("i", I_THREE_WAY_VALVE) == 1:
+            kw = 0.0  # hot water: nothing reaches the floor
+        if kw is None:
+            return
+        hours = (now - last).total_seconds() / 3600
+        plan["hours"] = plan.get("hours", 0.0) + hours
+        plan["kwh"] = plan.get("kwh", 0.0) + kw * hours
+
+    def _learn_charge(self, local: datetime) -> None:
+        """Once a charge is over, learn its average output for the next plans."""
+        plan = self.charge_plan
+        if (not plan or plan.get("learnt") or plan.get("hours", 0.0) < CHARGE_LEARN_MIN_H
+                or local < dt_util.parse_datetime(plan["end"])):
+            return
+        plan["learnt"] = True
+        kw = max(plan["kwh"] / plan["hours"], 0.0)
+        self.charge_kw = round(
+            kw if self.charge_kw is None
+            else self.charge_kw + CHARGE_LEARN_ALPHA * (kw - self.charge_kw), 2)
+        self._log(f"Evening slab charge delivered {plan['kwh']:.1f} kWh, {kw:.1f} kW on average; "
+                  f"planning with {self.charge_kw:.1f} kW")
+
     def _plan_charge(self, now: datetime) -> None:
         """Plan today's evening charge: night heat need -> minutes before the end time.
 
@@ -1053,10 +1090,11 @@ class SmartHeatingController:
         improving), then frozen for the day.
         """
         s = self.settings
+        local = dt_util.as_local(now)
+        self._learn_charge(local)
         if not s.charge_enabled:
             self.charge_plan = None
             return
-        local = dt_util.as_local(now)
         end = local.replace(hour=s.charge_end.hour, minute=s.charge_end.minute, second=0, microsecond=0)
         plan = self.charge_plan
         if plan and plan["date"] == local.date().isoformat() and (
@@ -1081,7 +1119,7 @@ class SmartHeatingController:
         if slab is not None and slab >= self._avg_target() + SLAB_FULL:
             minutes, why = 0, f"floor already warm ({slab:.1f} °C)"
         elif need is not None:
-            minutes = need / max(self.run_kw, 1.0) * 60
+            minutes = need / max(self.charge_kw or self.run_kw, 1.0) * 60
             why = f"night need {need:.0f} kWh until {nxt:%H:%M}"
             minutes = 0 if minutes < CHARGE_MIN / 2 else min(CHARGE_MAX, max(CHARGE_MIN, minutes))
         elif self.outdoor_avg is not None and self.outdoor_avg < s.off_temp:
@@ -1312,6 +1350,7 @@ class SmartHeatingController:
         target = int(max(LWT_FLOOR, min(s.max_lwt, target)))
         self.target_lwt = target
         resting = self._update_rest(now)
+        self._measure_charge(now)
         self._update_coasting(now, onoff)
         stopping = self.soft_stop_until is not None
         if resting or self.coasting or stopping:
@@ -1551,6 +1590,7 @@ class SmartHeatingController:
             "slab_charge": s.charge_enabled,
             "slab_charge_plan": self.charge_plan,
             "heat_output_while_running_kw": round(self.run_kw, 1),
+            "heat_output_over_charge_kw": None if self.charge_kw is None else round(self.charge_kw, 1),
             "early_start": s.early_start,
             "early_start_room": self.early_room,
             "cold_room_since": None

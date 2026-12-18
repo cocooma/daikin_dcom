@@ -490,17 +490,20 @@ On a mild night the controller may keep heating paused until the window opens ne
 while, but the floor cools down. With the **Smart heating evening slab charge** switch on, the controller charges
 the floor in the evening so it lasts the night:
 
-* It plans a charge that ends at **Smart heating slab charge end** (default 22:00). The length comes from the
-  [heat demand forecast](#heat-demand-forecast): the heat the house needs from the end time until the window opens
-  next day (or for 9 hours when the window is off), divided by the heat pump's output, 30 min to 4 hours. Until the
-  forecast has learnt, it uses a fixed 90 minutes (below *no space heating above*). The plan is shown in the
-  `slab_charge_plan` attribute of the target LWT sensor.
+* It plans a charge that ends at **Smart heating slab charge end** (default 22:00). The length comes from the [heat
+  demand forecast](#heat-demand-forecast): the heat the house needs from the end time until the window opens next
+  day (or for 9 hours when the window is off), divided by the average output of earlier charges, 30 min to 4 hours.
+  That average includes compressor rests and hot water, so a charge starts earlier when the unit stops often
+  (attribute `heat_output_over_charge_kw`; until a charge of 30 min has been measured, the output while the
+  compressor runs is used). Until the forecast has learnt, it uses a fixed 90 minutes (below *no space heating
+  above*). The plan is shown in the `slab_charge_plan` attribute of the target LWT sensor.
 * No charge when the floor is already warm (estimated slab temperature at least 2.5 °C above the room target) or
   the night needs little heat.
 * During the charge heating runs even on a mild day outside the window, and the setpoint is at least the room
   target + 6 °C (capped at max LWT); otherwise, at mild temperatures, the curve is too close to the floor
   temperature for the unit to start. It also lifts soft landing and the "no demand" pause, but not the warm cut-off
-  or the all-thermostats-off pause, and no compressor rest starts meanwhile.
+  or the all-thermostats-off pause. The [compressor rest](#compressor-rest-on-by-default) still applies, so the unit
+  doesn't short cycle; the end time stays the same, so the first charges with rests deliver less than planned.
 * It holds while the rooms are more than 1 °C above target and continues when they cool, until the end time.
 * Status `heating_slab_charge`, with logbook entries.
 

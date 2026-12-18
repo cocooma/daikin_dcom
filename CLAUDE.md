@@ -170,8 +170,10 @@ design decisions and working conventions behind it.
   evaluation until start, then freezes for the day; minutes = forecast `need_kwh(end, next window start or +9 h)` /
   run_kw, 30–240 (fallback 90 while the forecast learns; none if slab ≥ room target + 2.5). `_charge` lifts mild,
   no-demand and coasting (not warm / rooms-off), setpoint ≥ room target + 6 (curve minus room offset was too low to
-  start the unit at mild temperatures - found in simulation), holds (not cancels) while rooms > 1 °C above target,
-  no new compressor rest meanwhile.
+  start the unit at mild temperatures - found in simulation), holds (not cancels) while rooms > 1 °C above target.
+  The compressor rest applies during a charge too (1.4.1; skipping it short cycled the unit). The plan
+  divides by `charge_kw` (1.4.1; `run_kw` until measured): kWh / hours summed in the plan while the charge is
+  active (rests, hot water count as time; holds don't), EMA 0.3 after the end if ≥ 0.5 h; persisted.
 
 * Floor zones and room thermostats (`zones.py`, options `zone_1/2_name`, `zone_1/2_pump`, `zone_1/2_sensors`): two
   manifolds, each with its own circulation pump on an ESPHome relay; all loops always open. The user wants a

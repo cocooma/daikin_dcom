@@ -41,6 +41,10 @@ class DcomCoordinator(DataUpdateCoordinator[dict[str, dict[int, int]]]):
         self.control_mode: str = entry.options.get(
             CONF_CONTROL_MODE, entry.data.get(CONF_CONTROL_MODE, DEFAULT_CONTROL_MODE)
         )
+        # last write per holding register as (sequence number, raw value), so a
+        # poll that was already running can't bring the old value back
+        self._write_seq = 0
+        self._writes: dict[int, tuple[int, int]] = {}
         self.smart = None  # SmartHeatingController, set in __init__.py
         self.cop = None  # CopTracker, set in __init__.py
         self.forecast = None  # HeatForecaster, set in __init__.py
@@ -56,6 +60,7 @@ class DcomCoordinator(DataUpdateCoordinator[dict[str, dict[int, int]]]):
     async def _async_update_data(self) -> dict[str, dict[int, int]]:
         data: dict[str, dict[int, int]] = {"h": {}, "i": {}}
         failed = 0
+        seq_at_start = self._write_seq
         for kind, start, count in READ_BLOCKS:
             try:
                 regs = await self.client.read(kind, start, count)
@@ -69,6 +74,10 @@ class DcomCoordinator(DataUpdateCoordinator[dict[str, dict[int, int]]]):
                 data[kind][start + offset] = value
         if failed == len(READ_BLOCKS):
             raise UpdateFailed("Device rejected all register reads")
+        # blocks read before a write that finished meanwhile hold the old value
+        for addr, (seq, value) in self._writes.items():
+            if seq > seq_at_start:
+                data["h"][addr] = value
         return data
 
     # --- helpers used by entities ------------------------------------------
@@ -101,6 +110,8 @@ class DcomCoordinator(DataUpdateCoordinator[dict[str, dict[int, int]]]):
             await self.client.write(addr, value & 0xFFFF)
         except DcomError as err:
             raise UpdateFailed(str(err)) from err
+        self._write_seq += 1
+        self._writes[addr] = (self._write_seq, value & 0xFFFF)
         if self.data is not None:
             self.data["h"][addr] = value & 0xFFFF
             self.async_set_updated_data(self.data)

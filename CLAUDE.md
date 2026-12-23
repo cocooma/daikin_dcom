@@ -87,6 +87,9 @@ design decisions and working conventions behind it.
   **on** while `paused_by_us` is set (someone switched it back on, or a restored flag), the flag is cleared on
   the next evaluation (logbook entry) - a stale flag made every compressor stop "ignored (paused by
   controller)" and the controller never managed heating again. Stop detection uses the real reg 4 state.
+* A poll reads its blocks one by one, so a write can land in the middle of it. The coordinator re-applies
+  values written since the poll started; without this the old reg 4 came back, the controller took its own
+  pause for someone else's, then reported `space_heating_off` and never resumed.
 * Setpoint writes at most every 10 min unless the change is ≥ 2 °C or the curve was just changed.
 * Room correction: ±1 °C step every 45 min when the room is ≥ 0.5 °C off target, limited to ±max.
 * Room correction can use several `sensor`/`climate` entities (thermostats: own target, skipped while off),

@@ -13,9 +13,9 @@ Rules
     gusts / sun on the sensor do not move the setpoint.
   * avg >= heating off temperature           -> heating paused ("warm"); optionally
     the selected thermostats are switched off too, and back on when heating restarts
-  * avg >= mild temperature, outside window  -> heating paused ("mild"),
+  * avg >= mild temperature, inside window   -> heating paused ("mild"),
     unless it is cloudy and a thermostat is calling for heat (cloudy-day
-    override: no sun to wait for, so the window gains nothing)
+    override: no sun to warm the house)
   * otherwise heating allowed, LWT from the curve (+ room offset)
   * "heat only on thermostat demand" switch: additionally paused ("no_demand")
     while no selected thermostat has been calling for heat for DEMAND_HOLD
@@ -119,7 +119,7 @@ STATUS_USER_OFF = "space_heating_off"
 STATUS_DEFROST = "defrost"
 STATUS_ACTIVE = "heating"
 STATUS_PAUSED_WARM = "paused_warm"
-STATUS_PAUSED_MILD = "paused_mild_outside_window"
+STATUS_PAUSED_MILD = "paused_mild_inside_window"
 STATUS_PAUSED_ROOMS_OFF = "paused_rooms_off"
 STATUS_PAUSED_NO_DEMAND = "paused_no_demand"
 STATUS_EARLY_START = "heating_early_start"
@@ -858,8 +858,8 @@ class SmartHeatingController:
     def _cloudy_override(self, now: datetime, allowed: bool, reason: str | None) -> bool:
         """Skip the mild-day pause while it is cloudy and a thermostat calls for heat.
 
-        The window exists to heat in the warm, sunny hours; under cloud there is
-        little to gain by waiting. Starts as soon as both hold, ends once they
+        Inside the window a mild day needs no heating; under cloud the sun
+        does not warm the house, so a calling room is served anyway. Starts as soon as both hold, ends once they
         have not held together for CLOUDY_HOLD (thermostats cycle, the weather
         state flips). Only the mild-day pause is overridden: the warm cut-off and
         the all-thermostats-off pause still apply. Returns the new allowed.
@@ -876,7 +876,7 @@ class SmartHeatingController:
             if not self.cloudy_active:
                 self.cloudy_active = True
                 self._log(
-                    "Mild-day window not enforced: cloudy and "
+                    "Mild-day pause lifted: cloudy and "
                     + ", ".join(self.calling_rooms)
                     + " calling for heat"
                 )
@@ -889,7 +889,7 @@ class SmartHeatingController:
             self.cloudy_active = False
             self._cloudy_clear_since = None
             self._log(
-                "Mild-day window enforced again: "
+                "Mild-day pause applies again: "
                 + ("no thermostat calling for heat" if self.cloudy else "no longer cloudy")
             )
         return False
@@ -1276,7 +1276,7 @@ class SmartHeatingController:
         if (
             s.window_enabled
             and t >= mild_limit
-            and not in_window(local, s.window_start, s.window_end)
+            and in_window(local, s.window_start, s.window_end)
         ):
             return False, "mild"
         return True, None

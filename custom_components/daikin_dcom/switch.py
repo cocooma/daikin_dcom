@@ -100,7 +100,7 @@ class DcomSmartHeatingSwitch(DcomSettingEntity, SwitchEntity, RestoreEntity):
 
 
 class DcomSmartWindowSwitch(DcomSettingEntity, SwitchEntity, RestoreEntity):
-    """On: on mild days heat only inside the window. Off: no time restriction."""
+    """On: on mild days no heating inside the window. Off: no time restriction."""
 
     _attr_name = "Smart heating mild-day window"
     _attr_icon = "mdi:clock-time-four-outline"
@@ -130,7 +130,7 @@ class DcomSmartWindowSwitch(DcomSettingEntity, SwitchEntity, RestoreEntity):
 
 class DcomSmartCloudySwitch(DcomSettingEntity, SwitchEntity, RestoreEntity):
     """On: when it is cloudy AND a thermostat calls for heat, the mild-day window
-    is not enforced. Needs the weather entity option. Off: window always enforced."""
+    does not pause heating. Needs the weather entity option. Off: always pauses."""
 
     _attr_name = "Smart heating cloudy-day override"
     _attr_icon = "mdi:weather-cloudy-clock"

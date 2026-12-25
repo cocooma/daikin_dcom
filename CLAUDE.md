@@ -30,7 +30,8 @@ design decisions and working conventions behind it.
   1 °C of LWT changes floor output a lot near room temperature.
 * Lower overshoot means more restarts, and each restart ramps the compressor hard. 2 °C is the compromise.
 * On mild days the best option is one long run in the warmest hours (better COP, slab stores the heat).
-  This is what the smart heating controller's mild-day window does.
+  Since 1.5.0 the window instead
+  *pauses* heating (user's choice: the mild limit applies only inside the window).
 * A buffer tank (series, on the return, ~50–100 l) was considered; keeping all loops open came first.
 
 ## DCOM-LT/MB facts (manual 534-252-A3)
@@ -81,7 +82,7 @@ design decisions and working conventions behind it.
 * Only acts when enabled and the unit is heating; in cooling it only keeps the thermostats off (option); nothing during defrost.
 * Takes over the setpoint: reg 53 → 0 (previous mode remembered and restored on disable), reg 1 = curve
   value + room offset, clamped to 25..max LWT. Outdoor temperature (input 44) is an EMA with ~60 min τ.
-* Pauses space heating (reg 4 = 0) above the off temperature, and above the mild temperature outside the
+* Pauses space heating (reg 4 = 0) above the off temperature, and above the mild temperature inside the
   window; 0.5 °C hysteresis; min on 30 min, min off 20 min.
 * Only resumes heating it paused itself (`paused_by_us`); a user "off" is respected. If space heating is found
   **on** while `paused_by_us` is set (someone switched it back on, or a restored flag), the flag is cleared on
@@ -99,11 +100,11 @@ design decisions and working conventions behind it.
 * Cooling mode (option `smart_cooling_thermostats_off`, default on): the unit is not touched, but every
   evaluation switches any selected `climate` entity that is not off to `off` (`_keep_thermostats_off`, logbook).
   Not restored on return to heating (user's choice), so heating then stays `paused_rooms_off` until one is on.
-* Early start (option, off by default): during a mild-day pause outside the window, the coldest counted room
+* Early start (option, off by default): during a mild-day pause (inside the window), the coldest counted room
   ≥ shortfall (1.0 °C) below target for a delay (30 min) resumes heating (`heating_early_start`); it ends when
   that room is within 0.3 °C and the minimum early run (45 min) has passed. Not applied to warm or rooms-off pauses.
-* Cloudy-day override (option `smart_cloudy_weather_entity`, empty = off): during a mild-day pause outside the
-  window, heating resumes while the weather entity is cloudy (CLOUDY_STATES or `cloud_coverage` ≥ the `smart_cloudy_coverage` option, default 80 %) and a
+* Cloudy-day override (option `smart_cloudy_weather_entity`, empty = off): during a mild-day pause (inside the
+  window), heating resumes while the weather entity is cloudy (CLOUDY_STATES or `cloud_coverage` ≥ the `smart_cloudy_coverage` option, default 80 %) and a
   selected thermostat is on and calling (`hvac_action` heating/preheating; without hvac_action ≥ 0.3 °C below
   target). Ends after 15 min without both (`heating_cloudy_override`, logbook entries). Not applied to warm or
   rooms-off pauses. Runs before early start in `_evaluate`. Both conditions are required (user's explicit choice: no override

@@ -28,7 +28,7 @@ async def async_setup_entry(
 
 
 class DcomSmartWindowTime(DcomSettingEntity, TimeEntity, RestoreEntity):
-    """Start or end of the window in which heating runs on mild days."""
+    """Start or end of the window in which heating pauses on mild days."""
 
     _attr_icon = "mdi:clock-outline"
 

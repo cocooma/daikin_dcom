@@ -85,7 +85,7 @@ def render_curve_svg(smart) -> str:
             out.append(f'<rect x="{x0:.1f}" y="{MT}" width="{x1 - x0:.1f}" height="{ph}" fill="{MILD}"/>')
             out.append(
                 f'<text x="{(x0 + x1) / 2:.1f}" y="{MT + 14}" fill="{TEXT}" text-anchor="middle">'
-                f"{s.window_start:%H:%M}–{s.window_end:%H:%M}</text>"
+                f"off {s.window_start:%H:%M}–{s.window_end:%H:%M}</text>"
             )
     if s.off_temp < X_MAX:
         x0 = x(s.off_temp)

@@ -145,7 +145,7 @@ SMART_DEFAULTS = {
     CONF_SMART_ROOM_MODE: "coldest",  # which room drives the correction
     CONF_SMART_ROOMS_OFF_PAUSE: True,  # pause heating when all thermostats are off
     CONF_SMART_COOLING_STATS_OFF: True,  # in cooling mode, keep the selected thermostats off
-    CONF_SMART_EARLY_START: False,  # cold room may start heating outside the mild-day window
+    CONF_SMART_EARLY_START: False,  # cold room may start heating during the mild-day window
     CONF_SMART_EARLY_SHORTFALL: 1.0,  # degC below target ...
     CONF_SMART_EARLY_DELAY: 30,  # ... for this many minutes
     CONF_SMART_EARLY_MIN_RUN: 45,  # minutes an early start runs at least

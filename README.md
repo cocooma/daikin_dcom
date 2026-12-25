@@ -83,15 +83,15 @@ off / heat = DHW reheat (reg 12), target = DHW reheat setpoint 30–60 °C (reg 
 
 Runs a heating curve and mild-day scheduling inside Home Assistant instead of the unit's two-point weather
 curve. It is aimed at oversized units on underfloor heating, where the compressor's minimum output is more
-than the house needs on mild days: rather than short cycling all day, the unit heats in one long block during
-the warmest hours and the floor slab carries the heat.
+than the house needs on mild days: you can keep space heating off during the warmest hours of a mild day and let the floor slab carry the
+heat.
 
 Turn it on with the **Smart heating control** switch. While it is on and the unit is heating, the controller:
 
 1. sets the setpoint mode to *fixed* (reg 53 = 0); the previous mode is restored when you switch it off,
 2. writes the leaving water setpoint (reg 1) from its own curve, using the outdoor temperature (input 44)
    averaged over about an hour, plus an optional room correction,
-3. pauses space heating (reg 4 = 0) on mild days outside the time window and on warm days, and resumes it;
+3. pauses space heating (reg 4 = 0) on mild days inside the time window and on warm days, and resumes it;
    optionally it also pauses whenever no thermostat is calling for heat
    ([Heat only on thermostat demand](#heat-only-on-thermostat-demand-optional)).
 
@@ -103,7 +103,7 @@ The full decision logic (pause order, overrides, thermostats, compressor rest) i
 | Option | Default | Meaning |
 |---|---|---|
 | Maximum LWT | 40 °C | Safety cap |
-| Mild day above | 12 °C | Above this, heat only inside the mild-day window |
+| Mild day above | 12 °C | Above this, no heating inside the mild-day window |
 | No space heating above | 16 °C | Heating paused |
 | Rooms / room target / room mode / pause when all thermostats off / max correction | – / 22 °C / coldest / on / 3 °C | Optional room correction, see [Room correction](#room-correction-optional) |
 
@@ -256,7 +256,7 @@ Set from the dashboard rather than the options; changes apply immediately and ar
 
 | Entity | Default | Meaning |
 |---|---|---|
-| Smart heating window start / end (time) | 11:00 / 17:00 | On mild days heating runs only in this window. Pick the warmest hours for the best COP. May cross midnight; start = end means all day |
+| Smart heating window start / end (time) | 11:00 / 17:00 | On mild days heating pauses in this window. Pick the hours when the house needs no heat. May cross midnight; start = end means all day |
 | Smart heating mild-day window (switch) | on | Off: no time restriction on mild days; only the "no space heating above" limit applies |
 | Smart heating heat only on thermostat demand (switch) | off | On: space heating only runs while a selected thermostat calls for heat, see [Heat only on thermostat demand](#heat-only-on-thermostat-demand-optional) |
 | Smart heating soft stop (switch) | on | On: before a no-demand pause the setpoint drops to 25 °C and the pumps circulate for 10 min, then space heating goes off; off: it goes off at once. See [Heat only on thermostat demand](#heat-only-on-thermostat-demand-optional) |
@@ -264,12 +264,11 @@ Set from the dashboard rather than the options; changes apply immediately and ar
 | Smart heating soft landing tolerance (number) | 0.5 °C | How far the rooms may head above / fall below target before soft landing acts |
 | Smart heating evening slab charge (switch) | off | Charges the floor in the evening for the night, see [Evening slab charge](#evening-slab-charge-optional) |
 | Smart heating slab charge end (time) | 22:00 | When the evening charge must be finished |
-| Smart heating cloudy-day override (switch) | on | On: cloudy **and** a thermostat calling for heat lifts the window (needs the weather entity option, see [Cloudy-day override](#cloudy-day-override-optional)) |
+| Smart heating cloudy-day override (switch) | on | On: cloudy **and** a thermostat calling for heat lifts the mild-day pause (needs the weather entity option, see [Cloudy-day override](#cloudy-day-override-optional)) |
 
 ### Early start for cold rooms (optional)
 
-On mild days heating only runs inside the window. With **early start** enabled, a room that gets too cold can
-start the heating outside the window instead of waiting for it.
+On mild days heating pauses inside the window. With **early start** enabled, a room that gets too cold can start the heating during the window instead of waiting for it to end.
 
 | Option | Default | Range | Meaning |
 |---|---|---|---|
@@ -280,34 +279,34 @@ start the heating outside the window instead of waiting for it.
 
 How it works:
 
-* It only applies while heating is paused because it is a **mild day outside the window**. It does not override
+* It only applies while heating is paused because it is a **mild day inside the window**. It does not override
   the warm cut-off or the pause when all thermostats are off.
 * It uses the rooms selected for [room correction](#room-correction-optional) (switched-off thermostats and
   unavailable entities are left out) and always looks at the **coldest** room, whatever the room mode.
 * When that room has been at least the set shortfall below its target for the set time, heating resumes (after
   the usual 20 min minimum pause). Status: `heating_early_start`.
 * It runs on the curve (plus room correction) and ends once the coldest room is within **0.3 °C** of its target and
-  the minimum early-start run has passed. Heating then pauses again until the window opens or another room is
-  too cold. If the window opens during an early run, normal heating simply continues.
+  the minimum early-start run has passed. Heating then pauses again until the window ends or another room is
+  too cold. If the window ends during an early run, normal heating simply continues.
 
 Example: 13 °C outside, window 11:00–17:00, bedroom thermostat at 24 °C.
 
 | Time | Bedroom | What happens |
 |---|---|---|
-| 06:29 | 23.0 °C (1.0 below) | the 30 min count starts (`cold_room_since` 06:29) |
-| 06:59 | 22.9 °C | **early start**, heating on (`early_start_room`: the bedroom) |
-| 08:08 | 23.7 °C, within 0.3 | ran 69 min → **pauses** again |
-| 11:00 | – | window opens, normal heating |
+| 11:00 | 23.8 °C | window starts, heating pauses |
+| 13:29 | 23.0 °C (1.0 below) | the 30 min count starts (`cold_room_since` 13:29) |
+| 13:59 | 22.9 °C | **early start**, heating on (`early_start_room`: the bedroom) |
+| 15:08 | 23.7 °C, within 0.3 | ran 69 min → **pauses** again |
+| 17:00 | – | window ends, normal heating |
 
-Without early start the same room would have dropped to about 22 °C by 11:00. The cost is an extra compressor
-start or two on mild days.
+The cost is an extra compressor start or two on mild days.
 
 ### Cloudy-day override (optional)
 
-The mild-day window exists to heat in the warmest, sunniest hours. On an overcast day there is no sun to wait
-for, so if a room is asking for heat, holding it back until the window opens only makes the house colder.
+The mild-day window keeps heating off in the hours when a mild day warms the house by itself. On an overcast day
+there is no sun to do that, so if a room is asking for heat, holding it back only makes the house colder.
 Set **Smart heating: weather entity for the cloudy-day override** (for example `weather.forecast_home`) and the
-window is not enforced while **both** hold:
+pause is lifted while **both** hold:
 
 * **It is cloudy**: the weather entity's state is `cloudy`, `fog`, `rainy`, `pouring`, `snowy`, `snowy-rainy`,
   `hail`, `lightning` or `lightning-rainy`, or its `cloud_coverage` attribute is at least the
@@ -320,14 +319,14 @@ window is not enforced while **both** hold:
 
 How it works:
 
-* It only lifts the **mild-day pause outside the window**. The warm cut-off ("no space heating above") and the
+* It only lifts the **mild-day pause inside the window**. The warm cut-off ("no space heating above") and the
   pause when all thermostats are off still apply.
 * Heating resumes as soon as both conditions hold (after the usual 20 min minimum pause). Status:
   `heating_cloudy_override`.
 * It ends once it has not been cloudy with a thermostat calling for **15 min** in a row (thermostats cycle and the
   weather state flips, so it doesn't stop on the first change), and after the usual 30 min minimum run. Heating then
-  pauses again until the window opens.
-* Start and end are written to the logbook with the reason, e.g. "Mild-day window not enforced: cloudy and
+  pauses again until the window ends.
+* Start and end are written to the logbook with the reason, e.g. "Mild-day pause lifted: cloudy and
   climate.bedroom calling for heat".
 * Turn it on and off from the dashboard with the **Smart heating cloudy-day override** switch (on by default, state
   restored after a restart). Off, or no weather entity set: the window is always enforced.
@@ -486,20 +485,19 @@ heat, but the compressor started 7 times a day instead of 4. A larger tolerance 
 
 ### Evening slab charge (optional)
 
-On a mild night the controller may keep heating paused until the window opens next day. The rooms stay warm for a
+On a mild night the controller may pause heating (no thermostat calling). The rooms stay warm for a
 while, but the floor cools down. With the **Smart heating evening slab charge** switch on, the controller charges
 the floor in the evening so it lasts the night:
 
 * It plans a charge that ends at **Smart heating slab charge end** (default 22:00). The length comes from the [heat
-  demand forecast](#heat-demand-forecast): the heat the house needs from the end time until the window opens next
-  day (or for 9 hours when the window is off), divided by the average output of earlier charges, 30 min to 4 hours.
+  demand forecast](#heat-demand-forecast): the heat the house needs from the end time until the window starts next day (or for 9 hours when the window is off), divided by the average output of earlier charges, 30 min to 4 hours.
   That average includes compressor rests and hot water, so a charge starts earlier when the unit stops often
   (attribute `heat_output_over_charge_kw`; until a charge of 30 min has been measured, the output while the
   compressor runs is used). Until the forecast has learnt, it uses a fixed 90 minutes (below *no space heating
   above*). The plan is shown in the `slab_charge_plan` attribute of the target LWT sensor.
 * No charge when the floor is already warm (estimated slab temperature at least 2.5 °C above the room target) or
   the night needs little heat.
-* During the charge heating runs even on a mild day outside the window, and the setpoint is at least the room
+* During the charge heating runs even on a mild day inside the window, and the setpoint is at least the room
   target + 6 °C (capped at max LWT); otherwise, at mild temperatures, the curve is too close to the floor
   temperature for the unit to start. It also lifts soft landing and the "no demand" pause, but not the warm cut-off
   or the all-thermostats-off pause. The [compressor rest](#compressor-rest-on-by-default) still applies, so the unit
@@ -507,7 +505,7 @@ the floor in the evening so it lasts the night:
 * It holds while the rooms are more than 1 °C above target and continues when they cool, until the end time.
 * Status `heating_slab_charge`, with logbook entries.
 
-In a simulation of a mild night (11.5–14.5 °C outside, window 11:00–17:00) the floor was 1.6 °C warmer at 06:00 and
+In a simulation of a mild night with the earlier rule (heating only inside the window; 11.5–14.5 °C outside, window 11:00–17:00) the floor was 1.6 °C warmer at 06:00 and
 the coldest room temperature 20.7 °C instead of 19.4 °C, for 14 kWh more heat and two more compressor starts.
 
 ### Thermostats off in warm weather (optional)
@@ -521,7 +519,7 @@ above**, and switches them back on when it restarts heating.
 * Each thermostat goes back to the mode it had before (`heat`, `auto`, …). One you switch on or change yourself
   in the meantime is left as you set it.
 * They come back on when heating **restarts**, not merely when it gets cooler. If the warm pause turns into a
-  mild-day pause outside the window, they stay off until the window opens (or the controller is switched off).
+  mild-day pause inside the window, they stay off until the window ends (or the controller is switched off).
 * While the controller has them off, the "all thermostats off" pause is skipped, so it can't block the restart.
 * Switching smart heating off also switches them back on. Which thermostats were switched off survives a restart.
 * Both steps are written to the logbook, e.g. "Warm weather pause: thermostats switched off (climate.bedroom,
@@ -565,7 +563,7 @@ How it works:
 * If the water cools to 25 °C before the rest is over (cold day, all loops open), the unit restarts by itself;
   the rest then simply ends and the curve target comes back. The house needed the heat.
 * Hot water is never held back.
-* If smart heating **pauses space heating** (mild day outside the window, warm, thermostats off, no demand)
+* If smart heating **pauses space heating** (mild day inside the window, warm, thermostats off, no demand)
   while a rest is running, the rest simply ends with the pause: no "rest over" entry and no setpoint change. While
   smart heating holds space heating off, the leaving water setpoint is not written at all; the curve target is
   written just before heating is switched back on.
@@ -601,7 +599,7 @@ on and off to see its effect.
 |---|---|
 | Smart heating control (switch) | Enables the controller; its state is restored after a restart. Attribute `status` |
 | Smart heating target LWT (sensor) | Setpoint the controller writes to reg 1. Attributes: averaged outdoor temperature, curve value, room correction, thresholds, window and `curve_points` |
-| Smart heating status (sensor) | `heating`, `compressor_rest` (holding off a restart after the unit's own stop), `heating_early_start` (a cold room started heating outside the window), `heating_cloudy_override` (cloudy and a thermostat calling, window not enforced), `paused_mild_outside_window`, `paused_warm`, `paused_rooms_off` (all selected thermostats off), `paused_no_demand` (no thermostat calling, demand-only switch on), `paused_coasting` (soft landing: setpoint held at 25 °C), `heating_slab_charge` (evening slab charge), `space_heating_off` (switched off by you), `cooling_mode`, `defrost`, `waiting_for_data` or `disabled` |
+| Smart heating status (sensor) | `heating`, `compressor_rest` (holding off a restart after the unit's own stop), `heating_early_start` (a cold room started heating during the window), `heating_cloudy_override` (cloudy and a thermostat calling, mild-day pause lifted), `paused_mild_inside_window`, `paused_warm`, `paused_rooms_off` (all selected thermostats off), `paused_no_demand` (no thermostat calling, demand-only switch on), `paused_coasting` (soft landing: setpoint held at 25 °C), `heating_slab_charge` (evening slab charge), `space_heating_off` (switched off by you), `cooling_mode`, `defrost`, `waiting_for_data` or `disabled` |
 | Heating curve (image) | The curve drawn as a picture; see below |
 
 The status sensor's icon follows its state:
@@ -609,7 +607,7 @@ The status sensor's icon follows its state:
 | Status | Icon | Status | Icon |
 |---|---|---|---|
 | `heating` | `mdi:radiator` | `paused_warm` | `mdi:weather-sunny` |
-| `heating_early_start` | `mdi:clock-fast` | `paused_mild_outside_window` | `mdi:sun-clock` |
+| `heating_early_start` | `mdi:clock-fast` | `paused_mild_inside_window` | `mdi:sun-clock` |
 | `heating_cloudy_override` | `mdi:weather-cloudy-clock` | `paused_rooms_off` | `mdi:thermometer-off` |
 | `compressor_rest` | `mdi:sleep` | `paused_no_demand` | `mdi:pause-circle-outline` |
 | `defrost` | `mdi:snowflake-melt` | `space_heating_off` | `mdi:radiator-off` |
